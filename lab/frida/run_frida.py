@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Spawn (or attach to) a vendor app under Frida and log the agent's events.
+
+    python lab/frida/run_frida.py --package com.smart.vta \
+        --session lab/captures/2026-11-28-vta-bulb
+
+Requires frida-server running on the emulator/phone (lab/emulator/install-frida.sh)
+and the compiled agent (cd lab/frida/agent && npm install && npm run build).
+
+Extra modes:
+    --classes thingclips   list loaded classes matching a regex (find hook targets)
+    --native               list crypto-looking exports in the app's own .so files
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import frida
+
+HERE = Path(__file__).resolve().parent
+AGENT = HERE / "_agent.js"
+
+
+def ensure_agent() -> str:
+    if not AGENT.exists():
+        print("building Frida agent (npm install && npm run build)…")
+        subprocess.run("npm install && npm run build", cwd=HERE / "agent", shell=True, check=True)
+    return AGENT.read_text(encoding="utf-8")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--package", required=True, help="Android package, e.g. com.smart.vta")
+    ap.add_argument("--session", required=True)
+    ap.add_argument("--device", help="Frida device id (default: first USB/emulator device)")
+    ap.add_argument("--attach", action="store_true", help="attach to the running app instead of spawning")
+    ap.add_argument("--no-stacks", action="store_true", help="skip Java stack traces (faster)")
+    ap.add_argument("--classes", help="regex: list loaded classes and exit")
+    ap.add_argument("--native", action="store_true", help="list native crypto-like exports and exit")
+    args = ap.parse_args()
+
+    session_dir = Path(args.session)
+    session_dir.mkdir(parents=True, exist_ok=True)
+    out = (session_dir / "frida.jsonl").open("a", encoding="utf-8")
+    lock = threading.Lock()
+
+    device = frida.get_device(args.device) if args.device else frida.get_usb_device(timeout=10)
+    if args.attach:
+        pid = device.get_process(args.package).pid
+        session = device.attach(pid)
+    else:
+        pid = device.spawn([args.package])
+        session = device.attach(pid)
+
+    script = session.create_script(ensure_agent())
+    counts: dict[str, int] = {}
+
+    def on_message(message, _data):
+        if message["type"] == "send":
+            rec = message["payload"]
+            rec["ts"] = time.time()  # host clock: aligns with the tagger timeline
+            with lock:
+                out.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                out.flush()
+            kind = rec.get("op") or rec.get("type")
+            counts[kind] = counts.get(kind, 0) + 1
+            if rec.get("type") == "hook":
+                print(("  ok   " if rec["ok"] else "  skip ") + rec["name"])
+            elif rec.get("type") in ("classes", "native"):
+                print(json.dumps(rec, indent=1)[:20000])
+        elif message["type"] == "error":
+            print("agent error:", message.get("stack") or message, file=sys.stderr)
+
+    script.on("message", on_message)
+    script.load()
+    script.exports_sync.configure({"stacks": not args.no_stacks})
+    if not args.attach:
+        device.resume(pid)
+
+    if args.classes:
+        time.sleep(4)
+        script.exports_sync.classes(args.classes)
+        time.sleep(3)
+        return
+    if args.native:
+        time.sleep(6)
+        script.exports_sync.native()
+        time.sleep(2)
+        return
+
+    print(f"logging to {session_dir / 'frida.jsonl'} — Ctrl+C to stop")
+    try:
+        while True:
+            time.sleep(5)
+            summary = ", ".join(f"{k}={v}" for k, v in sorted(counts.items()) if k not in ("hook", "ready"))
+            if summary:
+                print("  ", summary)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        out.close()
+
+
+if __name__ == "__main__":
+    main()

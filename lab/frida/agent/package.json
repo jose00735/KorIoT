@@ -1,0 +1,16 @@
+{
+  "name": "koriot-lab-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Frida agent for the KorIoT lab: TLS unpinning + crypto logging",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "build": "frida-compile index.js -o ../_agent.js -c",
+    "watch": "frida-compile index.js -o ../_agent.js -w"
+  },
+  "devDependencies": {
+    "frida-compile": "^19.1.0",
+    "frida-java-bridge": "^7.1.0"
+  }
+}

@@ -1,0 +1,88 @@
+"""Offline tests for the lab tools: python -m unittest discover lab/tests"""
+from __future__ import annotations
+
+import json
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+LAB = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(LAB / "ble"))
+sys.path.insert(0, str(LAB / "mitm"))
+
+import btsnoop  # noqa: E402
+
+
+def mqtt_publish(topic: str, payload: bytes) -> bytes:
+    body = len(topic).to_bytes(2, "big") + topic.encode() + payload
+    return bytes([0x30, len(body)]) + body
+
+
+def btsnoop_file(records: list[tuple[int, bytes]]) -> bytes:
+    out = b"btsnoop\x00" + struct.pack(">II", 1, 1002)
+    ts = 0x00DCDDB30F2F8000 + 1_700_000_000_000_000
+    for i, (flags, data) in enumerate(records):
+        out += struct.pack(">IIIIq", len(data), len(data), flags, 0, ts + i * 1000) + data
+    return out
+
+
+class LabTests(unittest.TestCase):
+    def test_mqtt_decoder(self):
+        try:
+            from koriot_recorder import decode_mqtt
+        except ImportError:  # mitmproxy not installed
+            self.skipTest("mitmproxy missing")
+        pkt = mqtt_publish("smart/device/in/abc", b'{"dps":{"20":true}}')
+        res = decode_mqtt(pkt + bytes([0xC0, 0x00]))
+        self.assertEqual(res[0]["type"], "PUBLISH")
+        self.assertEqual(res[0]["topic"], "smart/device/in/abc")
+        self.assertEqual(res[0]["payload"]["json"]["dps"]["20"], True)
+        self.assertEqual(res[1]["type"], "PINGREQ")
+
+    def test_btsnoop_att_write(self):
+        # LE connection complete event, then an ATT write request on handle 0x002a
+        conn = bytes([0x04, 0x3E, 0x13, 0x01, 0x00]) + struct.pack("<H", 0x40) + bytes([0, 0]) + \
+            bytes.fromhex("665544332211") + bytes(7)
+        att = bytes([0x12]) + struct.pack("<H", 0x2A) + bytes.fromhex("aa0150")
+        l2 = struct.pack("<HH", len(att), 0x0004) + att
+        acl = bytes([0x02]) + struct.pack("<HH", 0x40 | (0x2 << 12), len(l2)) + l2
+        events = btsnoop.Parser().parse(btsnoop_file([(3, conn), (0, acl)]))
+        self.assertEqual(events[0]["peer"], "11:22:33:44:55:66")
+        self.assertEqual(events[1]["op"], "write_req")
+        self.assertEqual(events[1]["handle"], 0x2A)
+        self.assertEqual(events[1]["value"], "aa0150")
+        self.assertEqual(events[1]["dir"], "phone->dev")
+
+    def test_report_differentials(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = Path(d)
+            t0 = 1_700_000_000.0
+            tags = [
+                {"type": "tag", "ts": t0, "device": "bulb", "action": "power on"},
+                {"type": "tag", "ts": t0 + 10, "device": "bulb", "action": "power off"},
+                {"type": "stop", "ts": t0 + 20},
+            ]
+            (s / "tags.jsonl").write_text("\n".join(json.dumps(t) for t in tags))
+            flows = [
+                {"stream": "http", "ts": t0 + 1, "method": "POST", "host": "a1.tuyaus.com", "path": "/api.json",
+                 "req": {"json": {"a": "thing.m.device.dp.publish", "dps": {"20": True}, "token": "SECRET"}},
+                 "status": 200, "resp": {"json": {"success": True}}},
+                {"stream": "http", "ts": t0 + 11, "method": "POST", "host": "a1.tuyaus.com", "path": "/api.json",
+                 "req": {"json": {"a": "thing.m.device.dp.publish", "dps": {"20": False}, "token": "SECRET"}},
+                 "status": 200, "resp": {"json": {"success": True}}},
+            ]
+            (s / "flows.jsonl").write_text("\n".join(json.dumps(f) for f in flows))
+            subprocess.run([sys.executable, str(LAB / "tools" / "build_report.py"), str(s)], check=True,
+                           capture_output=True)
+            rep = json.loads((s / "capture-report.json").read_text())
+            diff = rep["differentials"]["bulb"]
+            self.assertEqual(diff["req:dps.20"], {"power on": True, "power off": False})
+            self.assertNotIn("SECRET", (s / "capture-report.json").read_text())
+            self.assertIn("dps.20", (s / "capture-report.md").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
