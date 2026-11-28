@@ -58,7 +58,26 @@ python lab/frida/run_frida.py --package com.smart.vta --session lab/captures/202
 
 ### Bluetooth devices (Samsung speaker, BLE bulbs)
 
-The emulator cannot reach physical Bluetooth radios, so capture these on a real phone:
+#### Option A: Bluetooth inside the emulator, using a PC radio
+
+The stock emulator has no access to real Bluetooth, but Google's **Bumble** can bridge it to a physical USB Bluetooth controller (emulator 33.1.4+). The vendor app then pairs and talks to the speaker from inside the emulator, so mitmproxy, Frida and the Bluetooth log all land in the same session.
+
+1. **Pick the controller.** Bumble drives the controller directly through the WinUSB driver, which takes it away from Windows' own Bluetooth. Use a cheap **USB dongle** for this, not the PC's built-in Bluetooth, so Windows keeps its radio. Dongles that need no vendor driver work best (Broadcom BCM20702, e.g. ASUS USB-BT400, or Realtek RTL8761B; Bumble can load Realtek and Intel firmware).
+2. Run **Zadig**, Options → List all devices, select the dongle, choose **WinUSB**, Replace Driver. To undo: Device Manager → the device → Uninstall device (tick "delete the driver"), then re-plug.
+3. `python lab/labctl.py bt-probe` should now list the dongle.
+4. Start the bridge, then the emulator wired to it:
+   ```powershell
+   python lab/labctl.py bt-bridge --session lab/captures/2026-11-28-samsung-speaker
+   python lab/labctl.py start --bt
+   ```
+   Or add `-Bluetooth` to `start-session.ps1`, which opens the bridge in a fourth window. If Bluetooth was already on in the emulator, toggle it off and on.
+5. The bridge writes every HCI packet to `bridge-*.log` in the session, with PC timestamps. Parse it with `python lab/ble/btsnoop.py <session>/bridge-1.log --session <session>` (use whichever `bridge-*.log` is the larger), then build the report as usual.
+
+Caveats from Bumble: this is an advanced, partly unofficial emulator feature; Android needs a dual-mode (Classic + LE) controller; audio over SCO/LE Audio usually does not work through dongles. Control traffic (GATT, SPP, AVRCP volume) is what we need, and that works.
+
+#### Option B: a real phone
+
+If the bridge gives trouble, capture on a real phone instead:
 
 1. On the phone: Developer options → **Enable Bluetooth HCI snoop log**, toggle Bluetooth off/on.
 2. Run the tagger on the PC (same session folder) and click actions while you use the vendor app on the phone.

@@ -1,3 +1,6 @@
 mitmproxy>=11
 frida>=17
-frida-tools>=14
+# Bluetooth bridge for the emulator (Google Bumble)
+bumble>=0.0.230
+# frida-tools (the frida/frida-ps CLIs) is optional and pins an older `websockets`
+# than bumble needs; if you want it, install it in a separate virtualenv.

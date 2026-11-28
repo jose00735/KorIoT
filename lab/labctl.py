@@ -12,7 +12,12 @@ Cross-platform (Windows PowerShell, Linux, macOS). Needs the Android SDK
   python lab/labctl.py install app.apk [...]   # install APK / split APKs
   python lab/labctl.py session NAME            # create lab/captures/<date>-NAME and print the commands to run
   python lab/labctl.py pull-apk PACKAGE        # from a real phone: pull the APK(s) for jadx
-  python lab/labctl.py btsnoop SESSION         # from a real phone: pull btsnoop_hci.log + clock offset, parse it
+  python lab/labctl.py btsnoop SESSION         # pull btsnoop_hci.log (phone or emulator) + clock offset, parse it
+
+Bluetooth inside the emulator (PC radio bridged with Google's Bumble):
+  python lab/labctl.py bt-probe                # list USB Bluetooth controllers Bumble can open
+  python lab/labctl.py bt-bridge --session S   # bridge emulator <-> USB controller, log HCI to S/bridge-*.log
+  python lab/labctl.py start --bt              # boot the emulator wired to the bridge
 """
 from __future__ import annotations
 
@@ -78,6 +83,8 @@ def cmd_start(a) -> None:
     args = [emu, "-avd", AVD, "-writable-system", "-no-snapshot-load", "-netdelay", "none", "-netspeed", "full"]
     if a.proxy:
         args += ["-http-proxy", a.proxy]
+    if a.bt:
+        args += ["-packet-streamer-endpoint", f"localhost:{a.bt_port}"]
     print(" ".join(args))
     subprocess.Popen(args)
     wait_boot(None)
@@ -210,6 +217,33 @@ def cmd_btsnoop(a) -> None:
     print(f"clock offset host-phone = {offset:.3f}s")
 
 
+def cmd_bt_probe(_a) -> None:
+    exe = shutil.which("bumble-usb-probe")
+    if not exe:
+        sys.exit("bumble is not installed: pip install -r lab/requirements.txt")
+    subprocess.run([exe, "--verbose"])
+    print("\nA controller is usable when it shows as a Bluetooth HCI device here. On Windows it must use the "
+          "WinUSB driver (switch it with Zadig), which takes it away from Windows' own Bluetooth.")
+
+
+def cmd_bt_bridge(a) -> None:
+    exe = shutil.which("bumble-hci-bridge")
+    if not exe:
+        sys.exit("bumble is not installed: pip install -r lab/requirements.txt")
+    env = dict(os.environ)
+    if a.session:
+        sess = Path(a.session)
+        sess.mkdir(parents=True, exist_ok=True)
+        env["BUMBLE_SNOOPER"] = "btsnoop:file:" + str((sess / "bridge-{instance}.log").resolve())
+        print(f"HCI log -> {sess}/bridge-*.log (parse with: python lab/ble/btsnoop.py <file> --session {sess})")
+    if a.debug:
+        env["BUMBLE_LOGLEVEL"] = "DEBUG"
+    host = f"android-netsim:_:{a.port},mode=controller"
+    print(f"bridge: emulator (localhost:{a.port}) <-> {a.usb}\n"
+          "Now run `python lab/labctl.py start --bt`. If Bluetooth was on in the emulator, toggle it off/on.")
+    subprocess.run([exe, host, a.usb], env=env)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--serial", help="adb serial (default: the only device)")
@@ -217,7 +251,16 @@ def main() -> None:
     sub.add_parser("avd-create").set_defaults(fn=cmd_avd_create)
     p = sub.add_parser("start")
     p.add_argument("--proxy", help="host:port for -http-proxy (HTTP(S) only; use WireGuard mode for MQTT/TCP)")
+    p.add_argument("--bt", action="store_true", help="connect the emulator's Bluetooth to `labctl bt-bridge`")
+    p.add_argument("--bt-port", type=int, default=8877)
     p.set_defaults(fn=cmd_start)
+    sub.add_parser("bt-probe").set_defaults(fn=cmd_bt_probe)
+    p = sub.add_parser("bt-bridge")
+    p.add_argument("--usb", default="usb:0", help="Bumble USB moniker, e.g. usb:0 or usb:0b05:17cb")
+    p.add_argument("--port", type=int, default=8877)
+    p.add_argument("--session", help="capture session folder for the HCI log")
+    p.add_argument("--debug", action="store_true")
+    p.set_defaults(fn=cmd_bt_bridge)
     sub.add_parser("prepare").set_defaults(fn=cmd_prepare)
     sub.add_parser("frida-server").set_defaults(fn=cmd_frida_server)
     p = sub.add_parser("install")

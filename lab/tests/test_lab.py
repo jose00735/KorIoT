@@ -56,6 +56,21 @@ class LabTests(unittest.TestCase):
         self.assertEqual(events[1]["value"], "aa0150")
         self.assertEqual(events[1]["dir"], "phone->dev")
 
+    def test_bumble_bridge_log(self):
+        try:
+            from bumble.snoop import BtSnooper, Snooper
+        except ImportError:
+            self.skipTest("bumble missing")
+        att = bytes([0x52]) + struct.pack("<H", 0x2A) + bytes.fromhex("aa0150")
+        l2 = struct.pack("<HH", len(att), 0x0004) + att
+        acl = bytes([0x02]) + struct.pack("<HH", 0x40 | (0x2 << 12), len(l2)) + l2
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "bridge-1.log"
+            with path.open("wb") as fh:
+                BtSnooper(fh).snoop(acl, Snooper.Direction.HOST_TO_CONTROLLER)
+            ev = btsnoop.Parser().parse(path.read_bytes())[0]
+        self.assertEqual((ev["op"], ev["handle"], ev["value"], ev["dir"]), ("write_cmd", 0x2A, "aa0150", "phone->dev"))
+
     def test_report_differentials(self):
         with tempfile.TemporaryDirectory() as d:
             s = Path(d)

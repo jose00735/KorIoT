@@ -13,7 +13,9 @@ param(
   [Parameter(Mandatory = $true)][string]$Name,
   [Parameter(Mandatory = $true)][string]$Package,
   [ValidateSet("wireguard", "regular")][string]$Mode = "wireguard",
-  [switch]$NoFrida
+  [switch]$NoFrida,
+  [switch]$Bluetooth,           # also start the Bumble bridge (USB dongle on WinUSB); then: labctl.py start --bt
+  [string]$Usb = "usb:0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,6 +36,11 @@ if ($Mode -eq "wireguard") {
 } else {
   Open-Window "KorIoT mitmproxy" "mitmdump --mode regular --listen-port 8080 -s lab\mitm\koriot_recorder.py --set koriot_session=$session"
   Write-Host "Regular mode: start the emulator with  python lab\labctl.py start --proxy 127.0.0.1:8080"
+}
+
+if ($Bluetooth) {
+  Open-Window "KorIoT Bluetooth bridge" "python lab\labctl.py bt-bridge --usb $Usb --session $session"
+  Write-Host "Bluetooth bridge started. Boot the emulator with:  python lab\labctl.py start --bt"
 }
 
 if (-not $NoFrida) {
