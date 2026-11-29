@@ -362,7 +362,7 @@ func (c *conn) Close() error {
 
 func (c *conn) loop() {
 	nextLive := time.Now()
-	nextHist := time.Now().Add(5 * time.Second)
+	nextHist := time.Now().Add(2 * time.Second)
 	nextState := time.Now()
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()

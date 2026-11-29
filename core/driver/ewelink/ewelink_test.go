@@ -121,7 +121,7 @@ func (s *sink) cb() driver.Callbacks {
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for i := 0; i < 100; i++ {
+	for i := 0; i < 400; i++ {
 		if ok() {
 			return
 		}

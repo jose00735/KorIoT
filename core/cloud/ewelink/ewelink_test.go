@@ -19,14 +19,6 @@ func TestLoginKeyMatchesCapture(t *testing.T) {
 	}
 }
 
-func hexs(b []byte) string {
-	const h = "0123456789abcdef"
-	out := make([]byte, 0, len(b)*2)
-	for _, x := range b {
-		out = append(out, h[x>>4], h[x&15])
-	}
-	return string(out)
-}
 
 func TestSortedQuerySign(t *testing.T) {
 	if SortedQuery("b=2&a=1&c=x%20y") != "a=1&b=2&c=x%20y" {

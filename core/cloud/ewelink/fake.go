@@ -109,6 +109,18 @@ func (f *FakeCloud) serve(w http.ResponseWriter, r *http.Request) {
 			reply(w, 401, nil)
 			return
 		}
+		if r.URL.Path == "/v2/homepage" {
+			var in map[string]any
+			json.Unmarshal(body, &in)
+			if _, bad := in["appVersion"]; bad {
+				json.NewEncoder(w).Encode(map[string]any{"error": 400, "msg": `"appVersion" is not allowed`, "data": map[string]any{}})
+				return
+			}
+			if ci, _ := in["clientInfo"].(map[string]any); ci["appVersion"] == nil {
+				reply(w, 400, nil)
+				return
+			}
+		}
 		f.mu.Lock()
 		params := clone(f.Params)
 		f.mu.Unlock()

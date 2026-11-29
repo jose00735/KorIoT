@@ -32,7 +32,7 @@ import (
 )
 
 // Version of the core.
-const Version = "0.10.0"
+const Version = "0.10.1"
 
 // Options configure a hub.
 type Options struct {

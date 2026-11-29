@@ -497,9 +497,13 @@ func (t thing) device(homes map[string]string, rooms map[string]string) Device {
 
 // Devices lists the account's devices (all homes the app shows).
 func (c *Client) Devices(ctx context.Context) ([]Device, error) {
-	data, err := c.call(ctx, http.MethodPost, "/v2/homepage", clientInfo(map[string]any{
-		"lang": "en", "getFamily": map[string]any{}, "getThing": map[string]any{"num": 300},
-	}))
+	// homepage wants the app details nested in clientInfo (and rejects them
+	// at the top level: "appVersion is not allowed")
+	imei := sha256.Sum256([]byte("koriot-" + c.S.APIKey))
+	data, err := c.call(ctx, http.MethodPost, "/v2/homepage", map[string]any{
+		"clientInfo": clientInfo(map[string]any{"imei": hexs(imei[:8])}),
+		"lang":       "en", "getFamily": map[string]any{}, "getThing": map[string]any{"num": 300},
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -591,4 +595,13 @@ func (c *Client) Dispatch(ctx context.Context) (string, error) {
 		r.Port = 443
 	}
 	return fmt.Sprintf("wss://%s:%d/api/ws", r.Domain, r.Port), nil
+}
+
+func hexs(b []byte) string {
+	const h = "0123456789abcdef"
+	out := make([]byte, 0, len(b)*2)
+	for _, x := range b {
+		out = append(out, h[x>>4], h[x&15])
+	}
+	return string(out)
 }
