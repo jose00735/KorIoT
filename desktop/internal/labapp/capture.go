@@ -29,22 +29,22 @@ type TagRec struct {
 
 // Capture is a running capture session.
 type Capture struct {
-	e        *Engine
-	mu       sync.Mutex
-	Name     string
-	Dir      string
-	Package  string
-	Started  time.Time
-	Frida    bool
-	Source   string // emulator, phone, both
-	Phone    string // phone adb serial (phone/both)
-	offsets  []float64
+	e          *Engine
+	mu         sync.Mutex
+	Name       string
+	Dir        string
+	Package    string
+	Started    time.Time
+	Frida      bool
+	Source     string // emulator, phone, both
+	Phone      string // phone adb serial (phone/both)
+	offsets    []float64
 	pulling    bool
 	phoneLog   string
 	pullCancel context.CancelFunc
-	history  []TagRec
-	current  *TagRec
-	active   bool
+	history    []TagRec
+	current    *TagRec
+	active     bool
 }
 
 // CaptureState is what the UI shows.
