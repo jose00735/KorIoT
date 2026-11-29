@@ -36,7 +36,7 @@ func interrupt(cmd *exec.Cmd) { killTree(cmd) }
 // killEmulatorProcesses force-closes emulator processes the lab may not own
 // (e.g. one left over from an earlier run).
 func killEmulatorProcesses() {
-	for _, img := range []string{"qemu-system-x86_64.exe", "qemu-system-x86_64-headless.exe", "emulator.exe"} {
+	for _, img := range []string{"qemu-system-x86_64.exe", "qemu-system-x86_64-headless.exe", "emulator.exe", "netsimd.exe"} {
 		k := exec.Command("taskkill", "/T", "/F", "/IM", img)
 		k.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow}
 		_ = k.Run()

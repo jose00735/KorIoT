@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -175,30 +176,48 @@ func (e *Engine) emulatorGone() bool {
 	return !e.procRunning("emulator") && e.VM().Serial == ""
 }
 
-// killEmulator closes the emulator: politely first, then by force. A frozen
-// emulator ignores "emu kill", so the process tree is killed after a grace period.
+// killEmulator closes the emulator: politely first, then by force. The
+// emulator itself takes up to 20 s to shut down cleanly (it writes the
+// writable system image), so it gets 35 s before being forced. Afterwards the
+// network helper (netsimd) and stale lock files are cleared: a leftover one
+// makes the next start hang on a black screen.
 func (e *Engine) killEmulator() {
 	if vm := e.VM(); vm.Serial != "" {
 		e.Log("vm", "cmd", "> adb -s "+vm.Serial+" emu kill")
 		_, _ = e.adbQuick(10*time.Second, vm.Serial, "emu", "kill")
 	}
-	for i := 0; i < 8 && !e.emulatorGone(); i++ {
-		time.Sleep(time.Second)
-	}
-	if e.emulatorGone() {
-		return
-	}
-	e.Log("vm", "warn", "the emulator did not close; forcing it")
-	e.StopProc("emulator")
-	for i := 0; i < 4 && !e.emulatorGone(); i++ {
+	for i := 0; i < 35 && !e.emulatorGone(); i++ {
 		time.Sleep(time.Second)
 	}
 	if !e.emulatorGone() {
-		killEmulatorProcesses()
-		for i := 0; i < 10 && !e.emulatorGone(); i++ {
-			time.Sleep(time.Second)
-		}
+		e.Log("vm", "warn", "the emulator did not close; forcing it")
+		e.StopProc("emulator")
 	}
+	killEmulatorProcesses()
+	for i := 0; i < 10 && !e.emulatorGone(); i++ {
+		time.Sleep(time.Second)
+	}
+	time.Sleep(2 * time.Second)
+	e.clearAVDLocks()
+}
+
+// clearAVDLocks removes lock files a killed emulator leaves in the device folder.
+func (e *Engine) clearAVDLocks() {
+	dir := filepath.Join(e.paths.AVDHome, avdName+".avd")
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if strings.HasSuffix(strings.ToLower(d.Name()), ".lock") {
+			if os.RemoveAll(path) == nil {
+				e.Log("vm", "info", "removed stale lock "+d.Name())
+			}
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+		}
+		return nil
+	})
 }
 
 // waitBoot blocks until the emulator reports boot_completed.

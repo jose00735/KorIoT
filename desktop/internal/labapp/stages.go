@@ -353,7 +353,12 @@ func stageAVD(c *Ctx) error {
 	if !sdkReady(c.e) {
 		return errors.New("the Android SDK is not installed yet")
 	}
-	if exists(avdIni(c.e)) && !avdReady(c.e) {
+	if avdReady(c.e) {
+		// recreating would wipe the device: root, certificate, Frida and the vendor app
+		c.OK("the koriot-lab device already exists; keeping it")
+		return nil
+	}
+	if exists(avdIni(c.e)) {
 		c.Warn("replacing the old koriot-lab device: it used a system image without ARM translation, so ARM-only apps such as VTA+ could not install")
 		c.e.PowerOff()
 		for i := 0; i < 20 && c.e.VM().State != "off"; i++ {
@@ -510,11 +515,13 @@ func subjectHashOld(pemData []byte) (string, error) {
 	return fmt.Sprintf("%08x", uint32(sum[0])|uint32(sum[1])<<8|uint32(sum[2])<<16|uint32(sum[3])<<24), nil
 }
 
-func (c *Ctx) bootRooted() (string, error) {
+func (c *Ctx) bootRooted() (string, error) { return c.bootRootedWithin(15 * time.Minute) }
+
+func (c *Ctx) bootRootedWithin(timeout time.Duration) (string, error) {
 	if err := c.e.PowerOn(); err != nil {
 		return "", err
 	}
-	serial, err := c.waitBoot(15 * time.Minute)
+	serial, err := c.waitBoot(timeout)
 	if err != nil {
 		return "", err
 	}
@@ -537,10 +544,20 @@ func (c *Ctx) restartEmulator() (string, error) {
 	if !c.e.emulatorGone() {
 		return "", errors.New("the emulator did not close: close its window, then run this stage again")
 	}
-	if err := c.Sleep(2 * time.Second); err != nil {
-		return "", err
+	return c.bootRootedRetry()
+}
+
+// bootRootedRetry boots the emulator rooted; if it hangs (black screen), it is
+// closed and started once more.
+func (c *Ctx) bootRootedRetry() (string, error) {
+	for attempt := 1; ; attempt++ {
+		serial, err := c.bootRootedWithin(6 * time.Minute)
+		if err == nil || attempt == 2 || c.ctx.Err() != nil {
+			return serial, err
+		}
+		c.Warn("the emulator did not finish starting (%v); closing it and trying once more", err)
+		c.e.killEmulator()
 	}
-	return c.bootRooted()
 }
 
 func stageRoot(c *Ctx) error {
@@ -549,7 +566,7 @@ func stageRoot(c *Ctx) error {
 	if err != nil {
 		return errors.New("the mitmproxy CA is missing: run the “Python” stage first")
 	}
-	serial, err := c.bootRooted()
+	serial, err := c.bootRootedRetry()
 	if err != nil {
 		return err
 	}
