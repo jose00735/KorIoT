@@ -99,6 +99,26 @@ Plugins are hot-installable: the hub watches its `plugins/` folder and the UI ca
 - Pairing: the phone shows a QR code with `koriot://pair?hub=<id>&addr=<ip:port>&secret=<32 bytes>`. The PC scans it (or pastes it) and both derive an API token from the secret. On the LAN they find each other with mDNS `_koriot._tcp`; away from home they meet on the broker.
 - Failover: if the leader's heartbeat is missing for 2 minutes, the follower takes over automations until the leader returns, so the house does not stop when the phone's battery dies.
 
+### Routes and remote access
+
+Every device can be reached by up to three **routes**, declared by its plugin (see [PLUGIN_SPEC.md](PLUGIN_SPEC.md)):
+
+| Route | Example | Needs |
+|---|---|---|
+| `local` | Tuya TCP 6668, eWeLink LAN, MQTT on reflashed firmware | same network as the device (or an ESP32 node's TCP relay) |
+| `ble` | Tuya BLE, GATT speakers | a Bluetooth radio near the device (PC, phone or ESP32 node) |
+| `cloud` | the vendor's own API, as captured from its app (Tuya mobile API, eWeLink API) | internet and the vendor account |
+
+The vendor cloud is always used for **setup**: signing in to the vendor account, the device list, and the keys (again after a re-pair). For **control and readings** the route order depends on where the command starts:
+
+- **At home** (the hub or the phone is on the device's network): `local` → `ble` → `cloud`. Fixed; not a setting.
+- **Away from home**: **Settings › Remote access** chooses:
+  - **Own setup** (default, recommended): phone → your broker → the hub at home → the device on a local route. Vendor accounts and keys stay on the hub; the phone only holds its KorIoT token.
+  - **Vendor clouds**: the phone sends the command to each brand's cloud, as the original app does. Works with no hub running at home, but each vendor account is signed in on the phone too, and it depends on the captured cloud conversation still being accepted.
+  - **Fall back to vendor clouds when my hub is offline** (toggle, available with Own setup, off by default): when the hub's heartbeat is missing, commands for devices whose plugin has a `cloud` route go through the vendor cloud; devices without one show as unreachable.
+
+The current route is shown on each device tile (home, hub, cloud), so a slow command is never a mystery. History graphs always come from the hub's own recordings; the `cloud` route may also import the vendor's history once, to cover the time before KorIoT.
+
 ### Users and rooms
 
 Roles: `owner` (everything), `member` (assigned rooms, can run scenes), `guest` (assigned rooms, switch only). Every API call and every MQTT command is checked against the caller's role and the device's room. Tenants get `member` on their room only.

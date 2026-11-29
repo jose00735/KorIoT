@@ -21,6 +21,7 @@ Schema: [`schemas/plugin.schema.json`](../schemas/plugin.schema.json). Loader an
   "version": "0.1.0",
   "vendors": ["VTA+", "Tuya Smart"],
   "driver": "tuya-local",
+  "routes": { "local": "tuya-local", "ble": "tuya-ble", "cloud": "tuya-cloud" },
   "kind": "light",
   "match": { "tuya_category": ["dj"], "product_ids": [] },
   "capabilities": [
@@ -41,7 +42,8 @@ Schema: [`schemas/plugin.schema.json`](../schemas/plugin.schema.json). Loader an
 |---|---|
 | `schema` | Always `koriot.plugin/v1`. |
 | `id` | Kebab-case, unique. Folder name must match. |
-| `driver` | Driver family: `tuya-local`, `ewelink-lan`, `ble-gatt`, `mqtt`, `http`, `ir`, `sim`. |
+| `driver` | Primary driver family: `tuya-local`, `ewelink-lan`, `ble-gatt`, `mqtt`, `http`, `ir`, `sim`. |
+| `routes` | Optional. Driver family per route (`local`, `ble`, `cloud`); see "Routes" below and ARCHITECTURE.md › Routes and remote access. Omitted means `{ "local": <driver> }`. |
 | `kind` | UI hint: `light`, `outlet`, `meter`, `speaker`, `climate`, `tv`, `sensor`, `other`. |
 | `match` | How discovery decides a device belongs to this plugin (driver-specific keys). |
 | `capabilities[]` | Each binds one capability to raw driver values. |
@@ -61,6 +63,18 @@ Schema: [`schemas/plugin.schema.json`](../schemas/plugin.schema.json). Loader an
 | `enum` | string/int | via `map` |
 | `tuya_hsv_hex` | `HHHHSSSSVVVV` hex (h 0–360, s/v 0–1000) | `{h,s,v}` |
 | `bytes_hex` | hex template with `{field}` slots (BLE writes) | per template |
+
+### Routes
+
+The capability bindings are shared by every route: Tuya sends the same DP ids over TCP 6668, BLE and the cloud API, and eWeLink the same `params` over LAN and cloud. A route only names the driver that carries them:
+
+| Route | Tuya family | eWeLink family |
+|---|---|---|
+| `local` | `tuya-local` | `ewelink-lan` |
+| `ble` | `tuya-ble` | — |
+| `cloud` | `tuya-cloud` | `ewelink-cloud` |
+
+Declare a route only when a capture shows it (`provenance` per route if they differ). Cloud drivers hold the per-vendor app constants (API host, app key, signing) in the hub's credential store, never in the plugin.
 
 ### BLE plugins
 
