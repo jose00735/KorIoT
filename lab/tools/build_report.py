@@ -294,7 +294,8 @@ def main() -> None:
     if appchecks:
         md += ["## What the app checked about itself", "",
                "Screens it opened, services it tried to reach, and what it asked Android about Google Play.", ""]
-        for e in appchecks[:80]:
+        first = [e for e in appchecks if e.get("what") in ("network error", "blocked exit")]
+        for e in (first + [e for e in appchecks if e not in first])[:150]:
             what = e.get("what")
             if what == "activity":
                 it = e.get("intent") or {}
@@ -302,6 +303,8 @@ def main() -> None:
             elif what == "bindService":
                 it = e.get("intent") or {}
                 md.append(f"- connect to service `{it.get('action') or it.get('component')}` in `{it.get('package')}` → {e.get('result')}")
+            elif what == "network error":
+                md.append(f"- **network error** {e.get('name')}: `{str(e.get('arg', ''))[:160]}`")
             elif what in ("class missing", "method missing", "app class loader ready", "closed licence screen"):
                 md.append(f"- {what}" + (f": `{e.get('name')}`" if e.get("name") else ""))
             else:

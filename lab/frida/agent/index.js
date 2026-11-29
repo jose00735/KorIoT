@@ -402,6 +402,56 @@ function noLicenceExit() {
   });
 }
 
+// The Thing/Tuya SDK pins its servers' certificates with OkHttp's
+// CertificatePinner, renamed by the app's obfuscator. Find it through the
+// SDK's own (unrenamed) ThingCertificatePinner.createPinner and make its
+// checks pass, so the Lab's proxy certificate is accepted.
+function thingPinner(f) {
+  let TCP;
+  try { TCP = f.use("com.thingclips.smart.android.network.http.pin.ThingCertificatePinner"); } catch (_) { return; }
+  tryHook("ThingCertificatePinner → OkHttp pinner", () => {
+    let pinCls = null;
+    for (const m of TCP.class.getDeclaredMethods()) {
+      if (String(m.getName()) === "createPinner") pinCls = String(m.getReturnType().getName());
+    }
+    if (!pinCls || pinCls === "void") throw new Error("createPinner not found");
+    const CP = f.use(pinCls);
+    let hooked = 0;
+    for (const m of CP.class.getDeclaredMethods()) {
+      const params = m.getParameterTypes();
+      if (String(m.getReturnType().getName()) !== "void" || params.length !== 2 || String(params[0].getName()) !== "java.lang.String") continue;
+      const name = String(m.getName());
+      if (!CP[name]) continue;
+      for (const o of CP[name].overloads) {
+        if (o.argumentTypes.length !== 2 || o.argumentTypes[0].className !== "java.lang.String") continue;
+        o.implementation = function (host) {
+          emit({ type: "appcheck", what: "pinning skipped", arg: String(host) });
+        };
+        hooked++;
+      }
+    }
+    if (!hooked) throw new Error("no pin check found in " + pinCls);
+  });
+}
+
+// Network failures inside the app, with where they came from.
+function netErrors() {
+  const classes = ["javax.net.ssl.SSLPeerUnverifiedException", "javax.net.ssl.SSLHandshakeException",
+    "java.net.UnknownHostException", "java.net.ConnectException", "java.net.SocketTimeoutException"];
+  for (const cls of classes) {
+    tryHook(cls.split(".").pop() + " (trace)", () => {
+      const E = Java.use(cls);
+      for (const o of E.$init.overloads) {
+        o.implementation = function () {
+          emit({ type: "appcheck", what: "network error", name: cls.split(".").pop(),
+            arg: arguments.length ? String(arguments[0]).slice(0, 300) : "", stack: stack() });
+          return o.apply(this, arguments);
+        };
+      }
+    });
+  }
+}
+
 function pairip(f) {
   const checks = ["initializeLicenseCheck", "connectToLicensingService", "checkLicenseInternal",
     "startPaywallActivity", "startErrorDialogActivity", "handleError"];
@@ -602,11 +652,13 @@ Java.perform(() => {
   crypto();
   hideRootJava();
   noLicenceExit();
+  netErrors();
   appChecks();
   whenAppLoaded("app checks", (f) => {
     emit({ type: "appcheck", what: "app class loader ready" });
     gms(f);
     pairip(f);
+    thingPinner(f);
   });
   emit({ type: "ready" });
 });
