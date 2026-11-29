@@ -59,9 +59,20 @@ def main() -> None:
     for attempt in range(3):  # frida-server may have just (re)started: give it a moment
         try:
             device = frida.get_device(args.device, timeout=10) if args.device else frida.get_usb_device(timeout=10)
-            if args.attach:
-                pid = device.get_process(args.package).pid
+            running = next((a.pid for a in device.enumerate_applications()
+                            if a.identifier == args.package and a.pid), 0)
+            if args.attach and running:
+                pid = running  # Android lists processes by app label, so look it up by package
                 session = device.attach(pid)
+            elif args.attach and args.secrets:
+                print(f"{args.package} isn't running; starting it under Frida…", flush=True)
+                pid = device.spawn([args.package])
+                session = device.attach(pid)
+                device.resume(pid)
+                time.sleep(10)  # let the app start its SDK before reading from it
+            elif args.attach:
+                print(f"{args.package} isn't running: open it in the emulator first", file=sys.stderr)
+                sys.exit(2)
             else:
                 print(f"restarting {args.package} under Frida…", flush=True)
                 pid = device.spawn([args.package])
