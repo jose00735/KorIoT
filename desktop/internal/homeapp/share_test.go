@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/jose00735/koriot/core/api"
+	"github.com/jose00735/koriot/core/grants"
+	"github.com/jose00735/koriot/core/store"
 	"github.com/jose00735/koriot/core/hub"
 	"github.com/jose00735/koriot/core/plugin"
 	"github.com/jose00735/koriot/plugins"
@@ -100,3 +102,48 @@ func TestShareLink(t *testing.T) {
 }
 
 func fmtPort() string { return "8737" }
+
+// The owner invites Ana from the People API; her phone joins with the link
+// and then sees only what is shared with her.
+func TestJoinWithInvite(t *testing.T) {
+	pc, err := New(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Stop()
+	pc.Local.UpdateConfig(0, "t", func(c *store.Config) error {
+		c.Devices = append(c.Devices, store.DeviceConfig{ID: "lamp", Name: "Lamp", Plugin: "sim-outlet"},
+			store.DeviceConfig{ID: "tv", Name: "TV", Plugin: "sim-outlet"})
+		return nil
+	})
+	srv := httptest.NewServer(http.StripPrefix("/api", pc.apiServer("ownertok0123456789").Handler()))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	in, _ := pc.people.NewInvite("", "Ana", "member")
+	link := "koriot://join?" + url.Values{"hub": {pc.Local.Info().ID}, "name": {"PC"}, "addr": {u.Host}, "inv": {in.Code}}.Encode()
+	phone, _ := New(t.TempDir(), nil)
+	defer phone.Stop()
+	rem, err := phone.Join(context.Background(), link, "Ana's Redmi", "")
+	if err != nil || !rem.Member {
+		t.Fatal(rem, err)
+	}
+	ana := pc.people.List()[0]
+	g := []grants.Grant{{Devices: []string{"lamp"}, Allow: []string{"switch.*"}}}
+	pc.people.Update(ana.ID, nil, nil, &g)
+	var st struct {
+		Devices []struct{ ID string }
+		Me      *struct{ Name string }
+	}
+	if err := remoteCall(context.Background(), rem, "GET", "/state", nil, &st); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Devices) != 1 || st.Devices[0].ID != "lamp" || st.Me == nil || st.Me.Name != "Ana" {
+		t.Fatalf("%+v", st)
+	}
+	if err := remoteCall(context.Background(), rem, "GET", "/people", nil, nil); err == nil {
+		t.Fatal("a member listed people")
+	}
+	if _, err := phone.Join(context.Background(), link, "again", ""); err == nil {
+		t.Fatal("an invite worked twice")
+	}
+}

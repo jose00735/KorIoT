@@ -1,9 +1,11 @@
 package homeapp
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -12,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jose00735/koriot/core/api"
+	"github.com/jose00735/koriot/core/bus"
 	"github.com/jose00735/koriot/core/lease"
 )
 
@@ -61,7 +63,12 @@ func (m *Manager) Share(on bool) (ShareView, error) {
 	m.save()
 	srv := m.shareSrv
 	m.shareSrv = nil
+	hb := m.bus
+	m.bus = nil
 	m.mu.Unlock()
+	if hb != nil {
+		hb.Stop()
+	}
 	if srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		srv.Shutdown(ctx)
@@ -76,7 +83,16 @@ func (m *Manager) Share(on bool) (ShareView, error) {
 		return ShareView{Err: err.Error()}, fmt.Errorf("can't offer the hub on port %d: %w", HubPort, err)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/api/", http.StripPrefix("/api", (&api.Server{H: m.Local, Token: m.st.ShareToken}).Handler()))
+	mux.Handle("/api/", http.StripPrefix("/api", m.apiServer(m.st.ShareToken).Handler()))
+	// the message bus: phones at home connect to it (MQTT, port 1883)
+	nb := &bus.HubBus{H: m.Local, People: m.people, Guard: m.guard, Token: m.st.ShareToken, Dir: m.hubDir}
+	if err := nb.Start(); err != nil {
+		m.log("warn", "the message bus couldn't start: "+err.Error())
+	} else {
+		m.mu.Lock()
+		m.bus = nb
+		m.mu.Unlock()
+	}
 	hs := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	m.mu.Lock()
 	m.shareSrv = hs
@@ -120,7 +136,7 @@ func (m *Manager) failover() {
 
 func (m *Manager) failoverStep(now time.Time) {
 	rem, ok := m.active()
-	if !ok {
+	if !ok || rem.Member {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -178,4 +194,45 @@ func (m *Manager) StandingIn() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.standIn
+}
+
+// JoinLink reads koriot://join?hub=…&name=…&addr=…&inv=….
+func JoinLink(link string) (Remote, string, error) {
+	u, err := url.Parse(strings.TrimSpace(link))
+	if err != nil || u.Scheme != "koriot" || u.Host != "join" {
+		return Remote{}, "", fmt.Errorf("that is not a KorIoT invite (it starts with koriot://join?)")
+	}
+	q := u.Query()
+	r := Remote{ID: q.Get("hub"), Name: q.Get("name"), Addr: q.Get("addr")}
+	if r.ID == "" || r.Addr == "" || q.Get("inv") == "" {
+		return Remote{}, "", fmt.Errorf("the invite is incomplete: ask for a new QR code")
+	}
+	return r, q.Get("inv"), nil
+}
+
+// Join uses an invite from the People screen of another hub: this phone
+// gets its own token there and works through that hub as that person.
+func (m *Manager) Join(ctx context.Context, link, phoneName, peerKey string) (Remote, error) {
+	r, code, err := JoinLink(link)
+	if err != nil {
+		return r, err
+	}
+	var out struct {
+		Hub, Token, Person, Name, Role string
+	}
+	body, _ := json.Marshal(map[string]string{"code": code, "phone": phoneName, "peer_key": peerKey})
+	c, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	if err := remoteCall(c, r, "POST", "/join", bytes.NewReader(body), &out); err != nil {
+		return r, fmt.Errorf("couldn't join %s: %w", r.Name, err)
+	}
+	r.Token, r.Member, r.Person, r.Role = out.Token, out.Role != "owner", out.Person, out.Role
+	if r, err = m.Pair(ctx, r); err != nil {
+		return r, err
+	}
+	if err := m.Activate(r.ID); err != nil {
+		return r, err
+	}
+	m.log("ok", fmt.Sprintf("joined %s as %s (%s)", r.Name, out.Name, out.Role))
+	return r, nil
 }

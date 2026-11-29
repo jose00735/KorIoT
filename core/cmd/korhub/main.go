@@ -26,7 +26,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jose00735/koriot/core/actlog"
 	"github.com/jose00735/koriot/core/api"
+	"github.com/jose00735/koriot/core/bus"
+	"github.com/jose00735/koriot/core/people"
 	"github.com/jose00735/koriot/core/hub"
 	"github.com/jose00735/koriot/core/plugin"
 	"github.com/jose00735/koriot/plugins"
@@ -146,7 +149,26 @@ func main() {
 	}
 	h.Start()
 	mux := http.NewServeMux()
-	srv := &api.Server{H: h, Token: id.Token}
+	ppl, err := people.Open(*data)
+	if err != nil {
+		log.Fatalf("people: %v", err)
+	}
+	alog, err := actlog.Open(filepath.Join(*data, "activity.jsonl"))
+	if err != nil {
+		log.Printf("activity log: %v", err)
+	}
+	guard := &people.Guard{H: h, People: ppl, Log: alog}
+	stopGuard := make(chan struct{})
+	go guard.Watch(stopGuard)
+	hb := &bus.HubBus{H: h, People: ppl, Guard: guard, Token: id.Token, Dir: *data}
+	if err := hb.Start(); err != nil {
+		log.Printf("bus: %v", err)
+		hb = nil
+	}
+	_, port, _ := net.SplitHostPort(*addr)
+	srv := &api.Server{H: h, Token: id.Token, People: ppl, Guard: guard, Log: alog,
+		JoinAddr: func() string { return net.JoinHostPort(lanIP(), port) },
+		Bus:      func() *bus.HubBus { return hb }}
 	mux.Handle("/api/", http.StripPrefix("/api", srv.Handler()))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "KorIoT hub %s (%s) %s. Open it from the KorIoT app.\n", id.Name, id.ID, hub.Version)

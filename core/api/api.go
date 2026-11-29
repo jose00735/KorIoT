@@ -17,7 +17,10 @@ import (
 
 	"github.com/jose00735/koriot/core/hub"
 	"github.com/jose00735/koriot/core/model"
+	"github.com/jose00735/koriot/core/actlog"
+	"github.com/jose00735/koriot/core/bus"
 	"github.com/jose00735/koriot/core/netlog"
+	"github.com/jose00735/koriot/core/people"
 	"github.com/jose00735/koriot/core/store"
 )
 
@@ -25,12 +28,22 @@ import (
 type Server struct {
 	H     *hub.Hub
 	Token string // empty: no auth (only when mounted behind another authenticated server)
+	// People, when set, lets family phones in with their own tokens and
+	// permissions; Guard carries out their commands; Log is the activity log.
+	People *people.Store
+	Guard  *people.Guard
+	Log    *actlog.Log
+	// JoinAddr is the address phones use to reach this hub (for invite links).
+	JoinAddr func() string
+	// Bus is the hub's message bus, when it runs.
+	Bus func() *bus.HubBus
 }
 
 // Handler returns the routes, relative to wherever it is mounted.
 func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /hub", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.H.Info()) })
+	s.peopleRoutes(m)
 	m.HandleFunc("GET /state", s.state)
 	m.HandleFunc("GET /events", s.events)
 	m.HandleFunc("POST /command", s.command)
@@ -51,6 +64,10 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("DELETE /rules/{id}", s.deleteRule)
 	m.HandleFunc("GET /energy/{id}", s.energy)
 	m.HandleFunc("GET /energy/{id}/insights", func(w http.ResponseWriter, r *http.Request) {
+		if id := r.PathValue("id"); !s.canSee(r, id) || (id == "all" && !whoOf(r).Owner()) {
+			fail(w, http.StatusForbidden, errors.New("not shared with you"))
+			return
+		}
 		writeJSON(w, s.H.Insights(r.PathValue("id")))
 	})
 	m.HandleFunc("GET /plugins", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.H.Plugins()) })
@@ -95,12 +112,27 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if open(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if s.Token != "" {
 			got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if got == "" {
 				got = r.URL.Query().Get("token")
 			}
 			if subtle.ConstantTimeCompare([]byte(got), []byte(s.Token)) != 1 {
+				// a family member's phone?
+				if s.People != nil {
+					if who, ok := s.People.ByToken(got); ok {
+						if !memberMay(r) {
+							fail(w, http.StatusForbidden, errors.New("only the home's owner can do that"))
+							return
+						}
+						next.ServeHTTP(w, r.WithContext(withWho(r.Context(), who)))
+						return
+					}
+				}
 				fail(w, http.StatusUnauthorized, errors.New("missing or wrong hub token"))
 				return
 			}
@@ -119,6 +151,7 @@ type State struct {
 	Devices []model.Device `json:"devices"`
 	Rules   []store.Rule   `json:"rules"`
 	Alerts  []model.Alert  `json:"alerts"`
+	Me      *Me            `json:"me,omitempty"` // set for family phones
 }
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +161,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		alerts = []model.Alert{}
 	}
 	writeJSON(w, State{Hub: s.H.Info(), Version: cfg.Version, Home: cfg.Home, Remote: cfg.Remote, Rooms: cfg.SortedRooms(),
-		Devices: s.H.Devices(), Rules: cfg.Rules, Alerts: alerts})
+		Devices: s.visible(r, s.H.Devices()), Rules: s.rules(r, cfg.Rules), Alerts: alerts, Me: s.me(r)})
 }
 
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
@@ -157,6 +190,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
+			if e.DeviceID != "" && !s.canSee(r, e.DeviceID) {
+				continue
+			}
 			b, _ := json.Marshal(e)
 			fmt.Fprintf(w, "data: %s\n\n", b)
 			fl.Flush()
@@ -175,7 +211,13 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	if err := s.H.Command(ctx, cmd); err != nil {
+	var err error
+	if s.Guard != nil {
+		err = s.Guard.Command(ctx, whoOf(r), cmd, "hub-lan")
+	} else {
+		err = s.H.Command(ctx, cmd)
+	}
+	if err != nil {
 		fail(w, http.StatusConflict, err)
 		return
 	}
@@ -379,6 +421,10 @@ func (s *Server) deleteRule(w http.ResponseWriter, r *http.Request) {
 var spans = map[string]time.Duration{"1h": time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour}
 
 func (s *Server) energy(w http.ResponseWriter, r *http.Request) {
+	if id := r.PathValue("id"); !s.canSee(r, id) || (id == "all" && !whoOf(r).Owner()) {
+		fail(w, http.StatusForbidden, errors.New("not shared with you"))
+		return
+	}
 	span, ok := spans[r.URL.Query().Get("range")]
 	if !ok {
 		span = 24 * time.Hour

@@ -412,3 +412,10 @@ body.shell-phone .titlerow, body.shell-phone #vm-pill-text, body.shell-phone #vm
 }
 body.shell-phone .term-hint { display: none; }
 body.shell-phone .sheet { max-width: calc(100vw - 24px); }
+/* phone: People rows as cards, pairing field on its own line */
+body.shell-phone #page-h-people .list thead { display: none; }
+body.shell-phone #page-h-people .list tr { display: block; padding: 8px 10px; border-bottom: 1px solid #d8d8d8; }
+body.shell-phone #page-h-people .list td { display: block; border: 0; padding: 2px 0; }
+body.shell-phone #page-h-people .list .row-btns { justify-content: flex-start; margin-top: 6px; }
+body.shell-phone .pair-row { flex-wrap: wrap; }
+body.shell-phone .pair-row .input { flex: 1 1 100%; }

@@ -836,7 +836,7 @@ function localDialog(html, bind) {
 // First run on the phone: what KorIoT calls you (kept on the phone only).
 function askName() {
   localDialog(sheet("app", "Welcome to KorIoT",
-    `<p>What should KorIoT call you? It greets you with it each time you unlock the app.</p>
+    `<p>What should KorIoT call you? It greets you with it each time you open the app.</p>
      <label class="field"><span>Your name</span><input class="input" id="nm-in" autocomplete="given-name" spellcheck="false"></label>`,
     `<button class="btn primary" id="nm-ok">Continue</button>`),
     (d, close) => {

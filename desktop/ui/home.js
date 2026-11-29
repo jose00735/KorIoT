@@ -8,7 +8,10 @@ const Home = (() => {
     st: null, tab: "devices", room: "all", energyDev: "all", range: "24h", energy: null, breakdown: [],
     hubs: null, es: null, offline: "", sheetDev: null, loading: false,
   };
-  const TABS = [["devices", "Devices", "grid"], ["energy", "Energy", "bolt"], ["rules", "Automations", "clock"], ["hubs", "Hubs", "hub"]];
+  const ALL_TABS = [["devices", "Devices", "grid"], ["energy", "Energy", "bolt"], ["rules", "Automations", "clock"], ["people", "People", "phone"], ["hubs", "Hubs", "hub"]];
+  // a family phone (signed in with a person's token) sees only its devices and energy
+  const member = () => !!(H.st && H.st.me && H.st.me.role !== "owner");
+  const tabList = () => member() ? ALL_TABS.filter(([id]) => id !== "rules" && id !== "people") : ALL_TABS;
   const PI_STAGES = ["pi-card", "pi-connect", "pi-install", "pi-pair"];
   const KIND_ICON = { outlet: ["outlet", "outletOn"], light: ["light", "lightOn"] };
   const DAYS = ["S", "M", "T", "W", "T", "F", "S"];
@@ -47,6 +50,7 @@ const Home = (() => {
     try {
       H.st = await hapi("/state");
       H.offline = "";
+      document.body.classList.toggle("member", member());
     } catch (e) {
       H.offline = e.message;
     }
@@ -56,6 +60,7 @@ const Home = (() => {
   async function loadHubs() {
     try { H.hubs = await dapi("/hubs"); } catch { /* keep the last list */ }
     try { H.share = await dapi("/hubs/share"); } catch { /* older build */ }
+    try { H.bus = member() ? null : await hapi("/bus"); } catch { H.bus = null; }
     if (S.section === "home") { tree(); toolbar(); if (H.tab === "hubs") renderHubs(); }
   }
 
@@ -159,12 +164,14 @@ const Home = (() => {
   });
 
   function tabs() {
-    $("#tabs").innerHTML = TABS.map(([id, label, ic]) => `<button class="tab" role="tab" aria-selected="${H.tab === id}" data-act="h:tab:${id}">${icon(ic)}${label}</button>`).join("");
-    const t = { devices: H.room === "all" ? "All Devices" : H.room || "No Room", energy: "Energy", rules: "Automations", hubs: "Hubs" }[H.tab];
+    if (!tabList().some(([id]) => id === H.tab)) H.tab = "devices";
+    $("#tabs").innerHTML = tabList().map(([id, label, ic]) => `<button class="tab" role="tab" aria-selected="${H.tab === id}" data-act="h:tab:${id}">${icon(ic)}${label}</button>`).join("");
+    const t = { devices: H.room === "all" ? "All Devices" : H.room || "No Room", energy: "Energy", rules: "Automations", people: "People", hubs: "Hubs" }[H.tab];
     $("#wtitle").textContent = `${(H.st && H.st.home && H.st.home.name) || "Home"} — ${t}`;
   }
 
   function select(tab) {
+    if (tab === "people" && window.People && H.tab !== "people") return People.gate(() => { H.tab = "people"; show(); });
     H.tab = tab;
     show();
     if (tab === "energy") loadEnergy();
@@ -175,7 +182,8 @@ const Home = (() => {
 
   function page() {
     $$(".page").forEach((p) => (p.hidden = p.id !== "page-h-" + H.tab));
-    ({ devices: renderDevices, energy: renderEnergy, rules: renderRules, hubs: renderHubs })[H.tab]();
+    ({ devices: renderDevices, energy: renderEnergy, rules: renderRules, hubs: renderHubs,
+       people: () => window.People && People.render($("#page-h-people")) })[H.tab]();
   }
 
   // ---------------- actions ----------------
@@ -918,10 +926,11 @@ const Home = (() => {
         <div class="pi-btns"><button class="btn primary" id="pi-run" ${pi.bundled ? "" : "disabled"}>Set Up Raspberry Pi</button><button class="btn" data-act="terminal">Show Output</button></div>
       </div></div>`;
     h += phone ? `<div class="group-title">Pair with your PC</div>
-      <p class="muted">On the PC open Hubs › <b>Let Phones Connect</b>, send yourself the link and paste it here. This phone then works through the PC, and runs the home by itself whenever the PC is off.</p>`
+      <p class="muted">On the PC open Hubs › <b>Let Phones Connect</b>, send yourself the link and paste it here. This phone then works through the PC, and runs the home by itself whenever the PC is off. Invited to someone else's home? Scan their QR code with the camera, or paste the <code>koriot://join</code> link here.</p>`
       : `<div class="group-title">Pair with a hub set up by hand</div>
       <p class="muted">On the other machine run <code>korhub pair</code> and paste the link it prints (it starts with <code>koriot://pair?</code>).</p>`;
-    h += `<div class="pair-row"><input class="input" id="pair-link" placeholder="koriot://pair?hub=…" spellcheck="false" aria-label="Pairing link"><button class="btn" id="pair-go">Pair</button></div>`;
+    h += `<div class="pair-row"><input class="input" id="pair-link" placeholder="${phone ? "koriot://pair?… or koriot://join?…" : "koriot://pair?hub=…"}" spellcheck="false" aria-label="Pairing link"><button class="btn" id="pair-go">${phone ? "Pair or Join" : "Pair"}</button>
+      ${phone && window.KorAndroid && KorAndroid.scanInvite ? `<button class="btn primary" id="scan-inv">Scan an Invite</button>` : ""}</div>`;
     // remote access (Settings › Remote access)
     const rem = (H.st && H.st.remote) || { mode: "own", cloud_fallback: false };
     h += `<div class="group-title">Remote access</div>
@@ -931,7 +940,9 @@ const Home = (() => {
         <label class="sub"><input type="checkbox" id="ra-fb" ${rem.cloud_fallback ? "checked" : ""} ${rem.mode === "vendor" ? "disabled" : ""}><span>Fall back to vendor clouds when my hub is offline</span></label>
       </div>
       <p class="muted">At home the hub always talks to devices directly. Vendor cloud routes arrive with the first plugins captured from vendor apps; until then every device uses its home Wi-Fi route.</p>`;
+    if (!phone && !member()) h += relaysHTML();
     el.innerHTML = h;
+    if (!phone && !member()) bindRelays(el);
     if (!phone) renderPiSteps();
     $$("[data-activate]", el).forEach((b) => (b.onclick = () => act(async () => { await dapi("/hubs/activate", { id: b.dataset.activate }); await loadHubs(); reconnectAfterSwitch(); }, "The hub could not be switched.")));
     $$("[data-push]", el).forEach((b) => (b.onclick = () => {
@@ -951,9 +962,45 @@ const Home = (() => {
     if (shOn) shOn.onclick = () => act(async () => { H.share = await dapi("/hubs/share", { on: true }); renderHubs(); }, "This hub could not be offered on the network.");
     if (shOff) shOff.onclick = () => act(async () => { H.share = await dapi("/hubs/share", { on: false }); renderHubs(); });
     if (shCopy) shCopy.onclick = () => { const i = $("#share-link", el); i.select(); navigator.clipboard ? navigator.clipboard.writeText(i.value) : document.execCommand("copy"); setStatus("Pairing link copied"); };
-    $("#pair-go", el).onclick = () => act(async () => { await dapi("/hubs/pair", { link: $("#pair-link", el).value }); $("#pair-link", el).value = ""; await loadHubs(); }, "The hub could not be paired.");
+    $("#pair-go", el).onclick = () => {
+      const link = $("#pair-link", el).value.trim();
+      if (link.startsWith("koriot://join") && window.People) { $("#pair-link", el).value = ""; return People.join(link); }
+      act(async () => { await dapi("/hubs/pair", { link }); $("#pair-link", el).value = ""; await loadHubs(); }, "The hub could not be paired.");
+    };
+    const si = $("#scan-inv", el); if (si) si.onclick = () => KorAndroid.scanInvite();
     $$('input[name="ra"]', el).forEach((r) => (r.onchange = () => saveRemote(el)));
     $("#ra-fb", el).onchange = () => saveRemote(el);
+  }
+
+  // Relays: free MQTT brokers on the internet that carry the home's bus
+  // (sealed with the home's key) so phones away from home stay in touch.
+  function relaysHTML() {
+    const b = H.bus || {};
+    const st = b.state || { relays: [] };
+    let h = `<div class="group-title">Relays for phones away from home</div>
+      <p class="muted">Phones at home use this hub's message bus directly. Away from home they reach it through a relay: a small MQTT broker on the internet (an Oracle Always Free VM with Mosquitto, or a free HiveMQ Cloud cluster). Everything that goes through a relay is sealed with this home's key: the relay can't read it.</p>`;
+    if (!b.running) return h + `<p class="muted">Turn on <b>Let Phones Connect</b> above to start the bus.</p>`;
+    h += `<p class="muted small">Bus on port ${esc(st.port)} · ${st.clients} ${st.clients === 1 ? "phone" : "phones"} connected · home key ${esc(st.site_kid || "")}</p>`;
+    h += st.relays.length ? `<table class="list"><thead><tr><th>Relay</th><th>User</th><th style="width:110px">Status</th><th style="width:90px"></th></tr></thead><tbody>
+      ${st.relays.map((r, i) => `<tr><td>${esc(r.addr)}</td><td>${esc(r.user || "")}</td><td>${r.connected ? `<span class="state-dot on"></span> connected` : `<span class="state-dot off"></span> not connected`}</td>
+        <td class="row-btns"><button class="btn" data-rl-rm="${i}">Remove</button></td></tr>`).join("")}</tbody></table>` : "";
+    h += `<div class="form-grid relay-form"><label class="field"><span>Address</span><input class="input" id="rl-addr" placeholder="tls://xxxx.s1.eu.hivemq.cloud:8883" spellcheck="false"></label>
+        <label class="field"><span>User</span><input class="input" id="rl-user" spellcheck="false" autocomplete="off"></label>
+        <label class="field"><span>Password</span><input class="input" id="rl-pass" type="password" autocomplete="new-password"></label></div>
+      <div class="pi-btns"><button class="btn" id="rl-add">Add Relay</button></div>`;
+    return h;
+  }
+
+  function bindRelays(el) {
+    const cur = () => ((H.bus && H.bus.state && H.bus.state.relays) || []).map((r) => ({ addr: r.addr, user: r.user || "" }));
+    const save = (rs) => act(async () => { const st = await hapi("/bus/relays", rs, "PUT"); H.bus = { running: true, state: st }; renderHubs(); }, "The relays couldn't be saved.");
+    const add = $("#rl-add", el);
+    if (add) add.onclick = () => {
+      const addr = $("#rl-addr", el).value.trim();
+      if (!addr) return $("#rl-addr", el).focus();
+      save([...cur(), { addr, user: $("#rl-user", el).value.trim(), pass: $("#rl-pass", el).value }]);
+    };
+    $$("[data-rl-rm]", el).forEach((b) => (b.onclick = () => { if (!confirmInline(b, "Remove It")) return; const rs = cur(); rs.splice(+b.dataset.rlRm, 1); save(rs); }));
   }
 
   async function saveRemote(el) {
@@ -1001,6 +1048,8 @@ const Home = (() => {
 
   const pluginOf = (id) => (pluginsCache || []).find((x) => x.id === id);
   return { boot, show, tree, tabs, page, toolbar, act: onAction, onLabEvent, reload,
-    device: dev, plugin: pluginOf, loadPlugins: plugins, hubName: () => hubName() };
+    device: dev, devices: devs, go: select, member, plugin: pluginOf, loadPlugins: plugins, hubName: () => hubName() };
 })();
 window.Home = Home;
+window.confirmInline = (b, l) => { if (b.dataset.armed) return true; b.dataset.armed = "1"; const t = b.textContent; b.textContent = l; b.classList.add("armed");
+  setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.textContent = t; b.classList.remove("armed"); } }, 4000); return false; };

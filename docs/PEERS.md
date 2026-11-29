@@ -1,6 +1,6 @@
 # Peers: hubs, family phones, shared devices and passwordless sign-in
 
-Status: **being built**. Done in 0.11.0: `core/identity` (keys, certificates, envelopes, sealing), `core/grants` (grants, quotas, ledger, budgets), `core/lease` (the leadership rule), `core/actlog` (orders, results, hash-chained log, outbox) and the Android app 0.1 (fingerprint unlock, Keystore keys, the core running on the phone; see [android/README.md](../android/README.md)). 0.12.0 adds the PC offering its hub to phones (Hubs › Let Phones Connect) and automatic stand-in: a paired phone works through the PC, takes over after 90 s without it, and hands back once the PC has answered for 2 minutes (`homeapp/share.go`, using `core/lease`). Next: the bus, then join by QR and grants in the UI. Builds on [ARCHITECTURE.md](ARCHITECTURE.md): the core, the plugins, `_koriot._tcp` pairing and the MQTT topic scheme.
+Status: **being built**. Done in 0.11.0: `core/identity` (keys, certificates, envelopes, sealing), `core/grants` (grants, quotas, ledger, budgets), `core/lease` (the leadership rule), `core/actlog` (orders, results, hash-chained log, outbox) and the Android app 0.1 (Keystore keys, the core running on the phone; see [android/README.md](../android/README.md)). 0.12.0 adds the PC offering its hub to phones (Hubs › Let Phones Connect) and automatic stand-in: a paired phone works through the PC, takes over after 90 s without it, and hands back once the PC has answered for 2 minutes (`homeapp/share.go`, using `core/lease`). 0.13.0 (Android 0.3.0) adds the **message bus** (`core/bus`: an MQTT 3.1.1 broker on the active hub, per-person topic rights, relays bridged with every payload sealed with the home key), **People** (`core/people` and the People tab: invites by QR code, roles, permissions per device with hours, daily or weekly time limits enforced with the device's own countdown, ending sessions, the activity log), **joining by QR** (`koriot://join`, opened by the camera, the in-app scanner or a pasted link), and relay settings under Hubs. The fingerprint is no longer asked to open the app: on the phone it guards the People screen, invites, role changes and permissions. Next: phones using the bus (and relays) directly when away from home, then signed config patches. The Pi stays an option: its setup and firmware remain under Hubs, and which machine holds the main role stays the owner's choice. Builds on [ARCHITECTURE.md](ARCHITECTURE.md): the core, the plugins, `_koriot._tcp` pairing and the MQTT topic scheme.
 
 ## What this is for
 
@@ -99,6 +99,8 @@ Leadership is a **lease**, a small signed record:
 
 ### Moving to the Raspberry Pi
 
+For now the PC stays the main hub. The Pi's setup (Hubs › Set up a Raspberry Pi) and its `korhub` firmware stay in the app so the owner can choose later which machine takes the main role; nothing moves by itself.
+
 1. Install `korhub` on the Pi from the desktop's Hubs section (as today). It joins as a `standby` peer and replicates config, log and history.
 2. The master signs the change "Pi = `main` 100, PC = `standby` 60, phone = `standby` 50".
 3. The Pi catches up and takes the lease through the normal hand-over. The PC becomes passive, for dashboards and the Lab.
@@ -148,9 +150,7 @@ The invite can also go as a WhatsApp link. It's one-time and expires, and the ma
 
 ### 3.3 Opening the app
 
-The app opens to cached state with no prompt. The fingerprint is asked when the user key is needed:
-- the first command after the app was in the background for more than 15 minutes (a per-user setting: always / 15 min / never for guests);
-- every **sensitive action**: config changes, approving members, unlocking doors.
+The app opens straight to the home, with no fingerprint. The fingerprint is asked only where the owner manages people: opening **People**, inviting someone, changing a role, and saving permissions (one fingerprint covers five minutes of such changes). Later, the same prompt will guard unlocking doors.
 
 ### 3.4 Signing in the PC or the Pi's web page with the phone
 

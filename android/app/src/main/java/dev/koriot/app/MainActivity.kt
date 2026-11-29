@@ -2,6 +2,7 @@ package dev.koriot.app
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -23,18 +24,20 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import java.security.SecureRandom
 
 /**
- * The KorIoT app: unlock with the fingerprint, then the same Home as the
- * Windows app (Mavericks skin), served by the core running on this phone.
+ * The KorIoT app: the same Home as the Windows app (Mavericks skin), served
+ * by the core running on this phone. The fingerprint is asked only for
+ * People: inviting, changing roles and permissions.
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private lateinit var cover: TextView
     private val main = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("koriot", MODE_PRIVATE) }
-    private var unlockedAt = 0L
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,6 +51,7 @@ class MainActivity : AppCompatActivity() {
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean =
                 req.url.host != "127.0.0.1" // keep the app on its own core
+            override fun onPageFinished(view: WebView, url: String) { pageReady = true; deliverJoin() }
         }
         web.addJavascriptInterface(Bridge(), "KorAndroid")
         cover = TextView(this).apply {
@@ -73,57 +77,32 @@ class MainActivity : AppCompatActivity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
         KorService.start(this)
-        unlock() // the name is asked by the web interface, in the app's own style
+        joinLink = intent?.dataString?.takeIf { it.startsWith("koriot://join") }
+        opened() // the fingerprint guards People, roles and permissions, not the app itself
     }
 
-    override fun onResume() {
-        super.onResume()
-        // back after 15 minutes away: fingerprint again
-        if (unlockedAt != 0L && System.currentTimeMillis() - unlockedAt > 15 * 60_000) {
-            cover.visibility = android.view.View.VISIBLE
-            unlock()
-        }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.dataString?.takeIf { it.startsWith("koriot://join") }?.let { joinLink = it; deliverJoin() }
     }
 
-    /** Fingerprint unlock: the fingerprint opens the user key, which signs a fresh challenge. */
-    private fun unlock() {
-        val can = BiometricManager.from(this).canAuthenticate(BIOMETRIC_STRONG)
-        val sig = Identity.userSignature()
-        if (can != BiometricManager.BIOMETRIC_SUCCESS || sig == null) {
-            if (can == BiometricManager.BIOMETRIC_SUCCESS) Identity.resetUserKey() // invalidated by a new fingerprint
-            Toast.makeText(this, "Add a fingerprint in the phone's settings to protect KorIoT", Toast.LENGTH_LONG).show()
-            opened()
-            return
-        }
-        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                val s = result.cryptoObject?.signature
-                try {
-                    s?.update(("unlock:" + System.currentTimeMillis()).toByteArray())
-                    s?.sign()
-                    opened()
-                } catch (e: Exception) {
-                    Toast.makeText(this@MainActivity, "Couldn't unlock: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-            override fun onAuthenticationError(code: Int, msg: CharSequence) {
-                cover.text = "KorIoT is locked.\nTap to unlock."
-                cover.setOnClickListener { unlock() }
-            }
-        })
-        prompt.authenticate(
-            BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Unlock KorIoT")
-                .setSubtitle(prefs.getString("name", null)?.takeIf { it.isNotBlank() }?.let { "Hola, $it" } ?: "Use your fingerprint")
-                .setNegativeButtonText("Cancel")
-                .setAllowedAuthenticators(BIOMETRIC_STRONG)
-                .build(),
-            BiometricPrompt.CryptoObject(sig))
+    /** A koriot://join invite (from the camera, a chat, or the in-app scanner) goes to the web UI. */
+    private var joinLink: String? = null
+    private var pageReady = false
+    private fun deliverJoin() {
+        val l = joinLink ?: return
+        if (!pageReady) return
+        joinLink = null
+        web.evaluateJavascript("window.korJoinLink && window.korJoinLink(${jsq(l)})", null)
+    }
+
+    private val scan = registerForActivityResult(ScanContract()) { r ->
+        val t = r.contents ?: return@registerForActivityResult
+        if (t.startsWith("koriot://join")) { joinLink = t; deliverJoin() }
+        else Toast.makeText(this, "That isn't a KorIoT invite", Toast.LENGTH_LONG).show()
     }
 
     private fun opened() {
-        unlockedAt = System.currentTimeMillis()
-        prefs.getString("name", null)?.takeIf { it.isNotBlank() }?.let { Toast.makeText(this, "Hola, $it", Toast.LENGTH_SHORT).show() }
         cover.text = "Starting your home…"
         waitForCore(0)
     }
@@ -156,6 +135,14 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface fun peerId(): String = Identity.peerId()
         @JavascriptInterface fun peerKey(): String = Identity.b64(Identity.peerPublic())
         @JavascriptInterface fun userKey(): String = Identity.userPublic()?.let { Identity.b64(it) } ?: ""
+        @JavascriptInterface fun deviceName(): String =
+            (Build.MODEL.takeIf { it.startsWith(Build.MANUFACTURER, true) } ?: "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}").take(40)
+        /** Opens the camera to scan an invite QR code. */
+        @JavascriptInterface fun scanInvite() {
+            main.post {
+                scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the KorIoT invite").setBeepEnabled(false).setOrientationLocked(false))
+            }
+        }
 
         /**
          * Signs a challenge with the user key after a fingerprint (signing in
@@ -164,8 +151,11 @@ class MainActivity : AppCompatActivity() {
          */
         @JavascriptInterface fun signWithFinger(id: String, challengeB64: String) {
             main.post {
-                val sig = Identity.userSignature()
-                if (sig == null) { reply(id, "", "no fingerprint key on this phone"); return@post }
+                if (BiometricManager.from(this@MainActivity).canAuthenticate(BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_SUCCESS) {
+                    reply(id, "", "add a fingerprint in the phone's settings first"); return@post
+                }
+                val sig = Identity.userSignature() ?: run { Identity.resetUserKey(); Identity.userSignature() } // a new fingerprint invalidates the key
+                if (sig == null) { reply(id, "", "the fingerprint key couldn't be made on this phone"); return@post }
                 val data = Base64.decode(challengeB64, Base64.URL_SAFE or Base64.NO_PADDING)
                 BiometricPrompt(this@MainActivity, ContextCompat.getMainExecutor(this@MainActivity),
                     object : BiometricPrompt.AuthenticationCallback() {
@@ -187,8 +177,10 @@ class MainActivity : AppCompatActivity() {
             main.post { web.evaluateJavascript(js, null) }
         }
 
-        private fun q(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        private fun q(s: String) = jsq(s)
     }
+
+    private fun jsq(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     @Suppress("unused")
     private fun nonce(): String = ByteArray(16).also { SecureRandom().nextBytes(it) }.let { Identity.b64(it) }

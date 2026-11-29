@@ -9,6 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jose00735/koriot/core/actlog"
+	"github.com/jose00735/koriot/core/bus"
+	"github.com/jose00735/koriot/core/people"
 	"io"
 	"net"
 	"net/http"
@@ -36,6 +39,11 @@ type Remote struct {
 	Token string `json:"token"`          // hub secret from the pairing link
 	Host  string `json:"host,omitempty"` // SSH host, when this PC deployed it
 	User  string `json:"user,omitempty"`
+	// Member: joined as a family member (their own token and permissions):
+	// works through that hub, never keeps a copy nor takes over.
+	Member bool   `json:"member,omitempty"`
+	Person string `json:"person,omitempty"`
+	Role   string `json:"role,omitempty"`
 }
 
 type deskState struct {
@@ -65,8 +73,13 @@ type Manager struct {
 	alive map[string]time.Time // remote id -> last successful contact
 
 	shareSrv *http.Server // this hub on the home network
-	standIn  bool         // leading while the main hub is away
-	upSince  time.Time    // main hub answering continuously since
+	people   *people.Store
+	guard    *people.Guard
+	alog     *actlog.Log
+	bus      *bus.HubBus
+	hubDir   string
+	standIn  bool      // leading while the main hub is away
+	upSince  time.Time // main hub answering continuously since
 	started  time.Time
 }
 
@@ -103,6 +116,7 @@ func New(dir string, eng *labapp.Engine) (*Manager, error) {
 	if m.st.Active != "local" {
 		role = "standby"
 	}
+	m.hubDir = dir
 	h, err := hub.New(hub.Options{DataDir: dir, Plugins: ms, ID: m.st.LocalID, Name: localName(), Role: role,
 		Logf: func(f string, a ...any) { m.log("info", fmt.Sprintf(f, a...)) }})
 	if err != nil {
@@ -110,7 +124,17 @@ func New(dir string, eng *labapp.Engine) (*Manager, error) {
 	}
 	h.Start()
 	m.Local = h
-	m.local = (&api.Server{H: h}).Handler()
+	m.people, _ = people.Open(dir)
+	if m.people == nil {
+		m.people, _ = people.Open(m.dir)
+	}
+	m.alog, err = actlog.Open(filepath.Join(dir, "activity.jsonl"))
+	if err != nil {
+		m.log("warn", "activity log: "+err.Error())
+	}
+	m.guard = &people.Guard{H: h, People: m.people, Log: m.alog}
+	go m.guard.Watch(m.stop)
+	m.local = m.apiServer("").Handler()
 	go m.watch()
 	go m.failover()
 	if m.st.ShareOn {
@@ -155,6 +179,9 @@ func (m *Manager) Stop() {
 	m.mu.Lock()
 	if m.shareSrv != nil {
 		m.shareSrv.Close()
+	}
+	if m.bus != nil {
+		m.bus.Stop()
 	}
 	m.mu.Unlock()
 	m.Local.Stop()
@@ -250,7 +277,7 @@ func (m *Manager) watch() {
 
 func (m *Manager) mirror() {
 	rem, ok := m.active()
-	if !ok {
+	if !ok || rem.Member {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -489,4 +516,16 @@ func localName() string {
 		return "This phone"
 	}
 	return "This PC"
+}
+
+// apiServer is this device's hub API with people, the activity log and the bus.
+func (m *Manager) apiServer(token string) *api.Server {
+	return &api.Server{H: m.Local, Token: token, People: m.people, Guard: m.guard, Log: m.alog,
+		JoinAddr: func() string {
+			if v := m.ShareState(); v.On {
+				return v.Addr
+			}
+			return ""
+		},
+		Bus: func() *bus.HubBus { m.mu.Lock(); defer m.mu.Unlock(); return m.bus }}
 }

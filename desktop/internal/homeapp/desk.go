@@ -31,6 +31,19 @@ func (m *Manager) DeskHandler() http.Handler {
 		}
 		writeJSON(w, map[string]string{"id": rem.ID, "name": rem.Name})
 	})
+	mux.HandleFunc("POST /hubs/join", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ Link, Phone, PeerKey string }
+		if err := decode(r, &b); err != nil {
+			fail(w, err)
+			return
+		}
+		rem, err := m.Join(r.Context(), b.Link, b.Phone, b.PeerKey)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, map[string]any{"id": rem.ID, "name": rem.Name, "role": rem.Role})
+	})
 	mux.HandleFunc("GET /hubs/share", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, m.ShareState())
 	})
