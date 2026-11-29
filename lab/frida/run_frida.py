@@ -43,7 +43,12 @@ def main() -> None:
     ap.add_argument("--no-stacks", action="store_true", help="skip Java stack traces (faster)")
     ap.add_argument("--classes", help="regex: list loaded classes and exit")
     ap.add_argument("--native", action="store_true", help="list native crypto-like exports and exit")
+    ap.add_argument("--secrets", metavar="OUT.json",
+                    help="attach to the running app, read what it uses to sign/encrypt its cloud requests, write it to OUT.json and exit")
+    ap.add_argument("--samples", metavar="IN.json", help="with --secrets: {\"samples\": [[requestId, ecode|null]…], \"signs\": [str…]}")
     args = ap.parse_args()
+    if args.secrets:
+        args.attach = True  # read from the app as it already runs, logged in
 
     session_dir = Path(args.session)
     session_dir.mkdir(parents=True, exist_ok=True)
@@ -90,6 +95,15 @@ def main() -> None:
 
     script.on("message", on_message)
     script.load()
+    if args.secrets:
+        inp = json.loads(Path(args.samples).read_text(encoding="utf-8")) if args.samples else {}
+        res = script.exports_sync.secrets(inp.get("samples", []), inp.get("signs", []))
+        Path(args.secrets).write_text(json.dumps(res, indent=1, ensure_ascii=False), encoding="utf-8")
+        print(f"wrote {args.secrets}: app secret {'found' if res.get('appSecret') else 'NOT found'}, "
+              f"{len(res.get('certs', []))} certificate(s), {len(res.get('samples', []))} key samples, "
+              f"{len(res.get('signs', []))} signatures, {len(res.get('memory', []))} memory hits"
+              + (f", errors: {res['error']}" if res.get('error') else ""))
+        return
     script.exports_sync.configure({"stacks": not args.no_stacks})
     if not args.attach:
         device.resume(pid)

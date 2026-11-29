@@ -213,7 +213,80 @@ function listNative() {
   emit({ type: "native", exports: hits.slice(0, 3000) });
 }
 
+// Reads what an app needs to talk to its own cloud, for writing a compatible
+// client: app id/secret (Tuya/ThingClips SDK), the APK signing certificate,
+// where the secret sits in memory (the native signer combines it with other
+// parts into its HMAC key), and the app's own answers for sample inputs.
+// doCommandNative returns Object: a String or a byte[].
+function javaValue(r) {
+  if (r === null || r === undefined) return null;
+  const cls = r.$className || "";
+  if (cls.startsWith("[")) {
+    const A = Java.use("java.lang.reflect.Array");
+    const n = A.getLength(r), b = [];
+    for (let i = 0; i < n; i++) b.push(A.getByte(r, i));
+    return { hex: hex(b), text: utf8(b) };
+  }
+  return r.toString();
+}
+
+function secrets(samples, signInputs) {
+  const out = { samples: [], signs: [], certs: [], memory: [] };
+  Java.perform(() => {
+    const str = (s) => Java.use("java.lang.String").$new(s);
+    try {
+      const NW = Java.use("com.thingclips.smart.android.network.ThingSmartNetWork");
+      out.appId = NW.mAppId.value;
+      out.appSecret = NW.mAppSecret.value;
+      out.mD = NW.mD.value;
+    } catch (e) { out.error = "ThingSmartNetWork: " + e; }
+    try {
+      const ctx = Java.use("android.app.ActivityThread").currentApplication().getApplicationContext();
+      const info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0x40);
+      const sigs = info.signatures.value;
+      const MD = Java.use("java.security.MessageDigest");
+      for (let i = 0; i < sigs.length; i++) {
+        const der = sigs[i].toByteArray();
+        out.certs.push({ sha256: hex(MD.getInstance("SHA-256").digest(der)), sha1: hex(MD.getInstance("SHA-1").digest(der)), md5: hex(MD.getInstance("MD5").digest(der)) });
+      }
+      const NS = Java.use("com.thingclips.sdk.network.ThingNetworkSecurity");
+      for (const [rid, ecode] of samples || []) {
+        try {
+          const k = NS.getEncryptoKey(rid, ecode === null ? null : ecode);
+          out.samples.push({ requestId: rid, ecode, key: hex(k), key_text: utf8(k) });
+        } catch (e) { out.samples.push({ requestId: rid, ecode, error: String(e) }); }
+      }
+      for (const s of signInputs || []) {
+        try {
+          const r = NS.doCommandNative(ctx, 1, str(s).getBytes(), null, out.mD === true);
+          out.signs.push({ input: s, sign: javaValue(r) });
+        } catch (e) { out.signs.push({ input: s, error: String(e) }); }
+      }
+    } catch (e) { out.error = (out.error || "") + " context: " + e; }
+  });
+  if (out.appSecret) { // native copies of the secret, with what surrounds them
+    const pat = Array.from(out.appSecret).map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join(" ");
+    for (const r of Process.enumerateRanges({ protection: "rw-", coalesce: true })) {
+      if (out.memory.length >= 40) break;
+      let hits = [];
+      try { hits = Memory.scanSync(r.base, r.size, pat); } catch (_) { continue; }
+      for (const h of hits.slice(0, 10)) {
+        const from = h.address.sub(Math.min(200, h.address.sub(r.base).toInt32()));
+        let bytes = null;
+        try { bytes = new Uint8Array(from.readByteArray(Math.min(300, r.base.add(r.size).sub(from).toInt32()))); } catch (_) { continue; }
+        let txt = "";
+        for (const b of bytes) txt += b >= 32 && b < 127 ? String.fromCharCode(b) : "·";
+        out.memory.push({ module: (Process.findModuleByAddress(h.address) || {}).name || "heap", text: txt });
+      }
+    }
+  }
+  return out;
+}
+
 rpc.exports = {
+  secrets(samples, signInputs) {
+    return secrets(samples, signInputs);
+  },
   configure(opts) {
     Object.assign(cfg, opts || {});
   },
