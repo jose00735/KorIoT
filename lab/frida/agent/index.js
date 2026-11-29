@@ -57,19 +57,21 @@ function tryHook(name, fn) {
   try {
     fn();
     emit({ type: "hook", ok: true, name });
+    return true;
   } catch (e) {
     emit({ type: "hook", ok: false, name, error: String(e) });
+    return false;
   }
 }
 
 function unpin() {
-  tryHook("TrustManagerImpl.verifyChain", () => {
+  const okVerify = tryHook("TrustManagerImpl.verifyChain", () => {
     const TMI = Java.use("com.android.org.conscrypt.TrustManagerImpl");
     TMI.verifyChain.implementation = function (untrusted) {
       return untrusted;
     };
   });
-  tryHook("TrustManagerImpl.checkTrustedRecursive", () => {
+  const okRecursive = tryHook("TrustManagerImpl.checkTrustedRecursive", () => {
     const TMI = Java.use("com.android.org.conscrypt.TrustManagerImpl");
     const ArrayList = Java.use("java.util.ArrayList");
     TMI.checkTrustedRecursive.implementation = function () {
@@ -85,7 +87,11 @@ function unpin() {
       CP["check$okhttp"].implementation = function () {};
     } catch (_) {}
   });
-  tryHook("SSLContext.init (trust-all)", () => {
+  // Last resort only: swapping the app's trust manager for a bare one breaks
+  // OkHttp's certificate checks (it can't rebuild the chain without Android's
+  // own trust manager), which makes every request of Thing/Tuya apps fail.
+  // Android's trust manager already accepts the Lab's CA (and the hooks above).
+  if (!okVerify && !okRecursive) tryHook("SSLContext.init (trust-all)", () => {
     const X509TM = Java.use("javax.net.ssl.X509TrustManager");
     const TrustAll = Java.registerClass({
       name: "dev.koriot.TrustAll",
