@@ -161,7 +161,7 @@ func (e *Engine) StartCapture(name, pkg string, frida bool) (*CaptureState, erro
 	e.setStage("capture", func(st *StageState) { st.Status, st.Label, st.Error = StRunning, c.Name, "" })
 	e.Log("capture", "ok", "capture "+c.Name+" started → "+dir)
 	if mode == "wireguard" {
-		e.Log("capture", "info", "switch the koriot-wireguard tunnel ON in the emulator's WireGuard app now")
+		e.Log("capture", "info", "switch the koriot tunnel ON in the emulator's WireGuard app now")
 	}
 	st := c.State()
 	e.bus.Publish(Event{T: "capture", Data: st})
@@ -363,6 +363,9 @@ func (e *Engine) ReadReport(name string) (string, error) {
 
 // ---------- WireGuard ----------
 
+// wgFile is the tunnel config pushed to the emulator; its name becomes the tunnel name.
+const wgFile = "koriot.conf"
+
 // wireGuardClientConfig derives the client config mitmproxy expects from its key file.
 func wireGuardClientConfig(confDir string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(confDir, "wireguard.conf"))
@@ -406,14 +409,15 @@ func (c *Ctx) pushWireGuardConfig(serial string) error {
 	if err != nil {
 		return err
 	}
-	local := filepath.Join(c.e.paths.Cache, "koriot-wireguard.conf")
-	if runtime.GOOS == "windows" {
-		cfg = strings.ReplaceAll(cfg, "\n", "\r\n")
-	}
+	// WireGuard for Android names the tunnel after the file and only accepts
+	// [a-zA-Z0-9_=+.-]{1,15}, so the file is "koriot.conf" (tunnel "koriot").
+	// Android also expects plain LF line endings.
+	local := filepath.Join(c.e.paths.Cache, wgFile)
 	if err := os.WriteFile(local, []byte(cfg), 0o600); err != nil {
 		return err
 	}
-	if _, err := c.adb(serial, "push", local, "/sdcard/Download/koriot-wireguard.conf"); err != nil {
+	c.e.adbQuick(10*time.Second, serial, "shell", "rm", "-f", "/sdcard/Download/koriot-wireguard.conf")
+	if _, err := c.adb(serial, "push", local, "/sdcard/Download/"+wgFile); err != nil {
 		return err
 	}
 	c.OK("WireGuard tunnel config copied to the emulator's Downloads (endpoint 10.0.2.2:51820)")

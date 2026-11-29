@@ -617,7 +617,7 @@ func stageFrida(c *Ctx) error {
 	_, err = c.Ask("info", "One-time step inside the emulator",
 		"Import the tunnel into WireGuard (it is already copied into the emulator):\n\n"+
 			"1. Open the WireGuard app in the emulator.\n"+
-			"2. Tap + → Import from file or archive → Downloads → koriot-wireguard.conf.\n"+
+			"2. Tap + → Import from file or archive → Downloads → koriot.conf. The tunnel appears as “koriot”.\n"+
 			"3. Leave it off for now. The lab tells you when to switch it on (only while a capture runs, because the tunnel goes to mitmproxy).",
 		"Done")
 	return err

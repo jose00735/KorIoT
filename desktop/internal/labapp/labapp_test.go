@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -82,5 +83,12 @@ func TestWireGuardRegex(t *testing.T) {
 	m := wgAPK.FindAllString(page, -1)
 	if len(m) != 2 {
 		t.Fatal(m)
+	}
+}
+
+func TestWireGuardTunnelName(t *testing.T) {
+	name := strings.TrimSuffix(wgFile, ".conf")
+	if !regexp.MustCompile(`^[a-zA-Z0-9_=+.-]{1,15}$`).MatchString(name) {
+		t.Fatalf("WireGuard for Android rejects tunnel name %q", name)
 	}
 }

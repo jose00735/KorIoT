@@ -359,7 +359,7 @@ function renderCapture() {
     </div>
     ${!active ? `<label class="check" style="margin-top:10px"><input type="checkbox" id="cap-frida" ${S.capFrida ? "checked" : ""}> Restart the app under Frida (TLS unpinning and crypto logging)</label>` : ""}
     ${!vmOn && !active ? `<div class="notice">${icon("alert")}<span>Power on the virtual machine first. The setup must be finished and the vendor app installed.</span></div>` : ""}
-    ${set.proxy_mode !== "regular" ? `<div class="notice">${icon("alert")}<span>${active ? "Recording. In the emulator, switch the <b>koriot-wireguard</b> tunnel on in the WireGuard app now, and off after you stop." : "When the capture starts, switch the koriot-wireguard tunnel on in the emulator's WireGuard app. All app traffic then flows through mitmproxy."}</span></div>` : ""}`;
+    ${set.proxy_mode !== "regular" ? `<div class="notice">${icon("alert")}<span>${active ? "Recording. In the emulator, switch the <b>koriot</b> tunnel on in the WireGuard app now, and off after you stop." : "When the capture starts, switch the koriot tunnel on in the emulator's WireGuard app. All app traffic then flows through mitmproxy."}</span></div>` : ""}`;
   if (active) {
     const cur = c.current;
     const done = new Set((c.history || []).filter((h) => h.type === "tag" && h.device === S.device).map((h) => h.action));
