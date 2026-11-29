@@ -419,3 +419,9 @@ body.shell-phone #page-h-people .list td { display: block; border: 0; padding: 2
 body.shell-phone #page-h-people .list .row-btns { justify-content: flex-start; margin-top: 6px; }
 body.shell-phone .pair-row { flex-wrap: wrap; }
 body.shell-phone .pair-row .input { flex: 1 1 100%; }
+/* phone: device sheet rows fit the width */
+body.shell-phone .ds-row { grid-template-columns: 78px minmax(0, 1fr) auto; }
+body.shell-phone .ds-row input[type=range] { width: 100%; min-width: 0; }
+body.shell-phone .swatches { flex-wrap: wrap; }
+body.shell-phone .media-btns { grid-column: 2 / -1; }
+body.shell-phone .media-btns .btn { flex: 1; min-width: 0; }

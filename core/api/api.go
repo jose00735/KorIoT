@@ -10,15 +10,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jose00735/koriot/core/driver/samsungspp"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/jose00735/koriot/core/hub"
-	"github.com/jose00735/koriot/core/model"
 	"github.com/jose00735/koriot/core/actlog"
 	"github.com/jose00735/koriot/core/bus"
+	"github.com/jose00735/koriot/core/hub"
+	"github.com/jose00735/koriot/core/model"
 	"github.com/jose00735/koriot/core/netlog"
 	"github.com/jose00735/koriot/core/people"
 	"github.com/jose00735/koriot/core/store"
@@ -71,6 +72,16 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, s.H.Insights(r.PathValue("id")))
 	})
 	m.HandleFunc("GET /plugins", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.H.Plugins()) })
+	m.HandleFunc("GET /bluetooth/paired", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		ds, err := samsungspp.PairedDevices(ctx)
+		if err != nil {
+			writeJSON(w, map[string]any{"devices": []any{}, "error": err.Error()})
+			return
+		}
+		writeJSON(w, map[string]any{"devices": ds})
+	})
 	m.HandleFunc("POST /discover", func(w http.ResponseWriter, r *http.Request) {
 		found, err := s.H.Discover(r.Context())
 		if err != nil {

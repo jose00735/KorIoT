@@ -1,0 +1,30 @@
+{
+  "schema": "koriot.plugin/v1",
+  "id": "samsung-mx-t50",
+  "name": "Samsung Sound Tower MX-T50",
+  "version": "0.1.0",
+  "vendors": ["Samsung"],
+  "driver": "samsung-spp",
+  "routes": { "ble": "samsung-spp" },
+  "kind": "speaker",
+  "match": { "models": ["MX-T50", "MX-T40", "MX-T70"], "bt_names": ["[AV] Samsung MX-T50", "MX-T50"] },
+  "options": { "channel": "0", "volume_max": "50" },
+  "capabilities": [
+    { "type": "switch",       "bind": { "key": "power", "kind": "bool" } },
+    { "type": "volume",       "fields": {
+        "level": { "key": "volume",     "kind": "int" },
+        "max":   { "key": "volume_max", "kind": "int" },
+        "muted": { "key": "mute",       "kind": "bool" } } },
+    { "type": "media",        "bind": { "key": "key", "kind": "enum", "map": { "play_pause": "play_pause", "next": "next", "previous": "previous" } } },
+    { "type": "equalizer",    "fields": { "bass": { "key": "bass_boost", "kind": "bool" } } },
+    { "type": "light_effect", "bind": { "key": "light_mode", "kind": "enum", "map": {
+        "Ambient": "1", "Party": "2", "Dance": "3", "Thunderbolt": "4", "Star": "5", "Colour": "7" } },
+      "effects": ["Ambient", "Party", "Dance", "Thunderbolt", "Star"] },
+    { "type": "color",        "bind": { "key": "rgb", "kind": "rgb_hex" } },
+    { "type": "sound_effect", "bind": { "key": "dj", "kind": "enum", "map": {
+        "Off": "off", "Noise": "noise", "Filter": "filter", "Crush": "crush", "Chorus": "chorus", "Wah-wah": "wah" } },
+      "effects": ["Noise", "Filter", "Crush", "Chorus", "Wah-wah"] }
+  ],
+  "provenance": { "capture": "2026-11-29-ewelink-account (Samsung app over Bluetooth, btsnoop from a Xiaomi phone, every action tagged)", "confidence": "captured" },
+  "notes": "Private serial channel (SPP UUID 0x1101, service name GAIA, RFCOMM channel 2). Frames 00 BB type seq len16 payload sum; the speaker's own sums leave out the last payload byte. After connecting the app sends 01 (hello; the answer carries the model \"50\"), 04, then asks 52 03 (light mode), 42 01 (volume), 42 04 (bass boost), 42 07 (mute), 52 01. Keys 70 xx: 01 power off, 0f/10 volume up/down (one step each; no absolute volume command was seen, so KorIoT steps), 11 play/pause, 12 next, 13 previous, 14 mute toggle. Lights 50 03 mode (1 ambient, 2 party, 3 dance, 4 thunderbolt, 5 star, 7 single colour) and 60 02 R G B. Bass boost 40 04 00 00 on / 40 04 00 01 off. DJ effects 40 05 01 fx 15 (2 noise, 3 filter, 4 crush, 5 chorus, 6 wah-wah; off is 40 05 01 01 01). Volume reports 41 01 v and 41 02 v. Turning the speaker on isn't possible over this link: it wakes with its own button or the TV. Not captured yet: the volume range (50 assumed), 70 07, f2 01/f2 02, 39, 2b 02, 32 (answer 31 01), 41 03/06/08."
+}

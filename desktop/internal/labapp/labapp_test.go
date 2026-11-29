@@ -142,3 +142,15 @@ func TestJadxBinVersionedExe(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestParseUTCOffset(t *testing.T) {
+	for z, want := range map[string]float64{"-0500": -18000, "+0530": 19800, "+0000": 0} {
+		got, err := parseUTCOffset(z)
+		if err != nil || got != want {
+			t.Fatalf("%s: %v %v", z, got, err)
+		}
+	}
+	if _, err := parseUTCOffset("COT"); err == nil {
+		t.Fatal("want error")
+	}
+}

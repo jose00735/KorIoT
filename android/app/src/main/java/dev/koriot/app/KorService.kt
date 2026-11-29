@@ -53,6 +53,7 @@ class KorService : Service() {
     private var thread: Thread? = null
     private var multicast: WifiManager.MulticastLock? = null
     private var wake: PowerManager.WakeLock? = null
+    private var bt: BtBridge? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -78,6 +79,7 @@ class KorService : Service() {
                 .createMulticastLock("koriot").apply { setReferenceCounted(false); acquire() }
             wake = (getSystemService(POWER_SERVICE) as PowerManager)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "koriot:hub").apply { setReferenceCounted(false) }
+            bt = try { BtBridge(this).apply { start() } } catch (e: Exception) { Log.w("korphone", "no Bluetooth bridge", e); null }
             thread = Thread({ supervise() }, "korphone").apply { start() }
         }
         return START_STICKY
@@ -102,6 +104,7 @@ class KorService : Service() {
                 pb.redirectErrorStream(true)
                 pb.environment()["HOME"] = filesDir.absolutePath
                 pb.environment()["TMPDIR"] = cacheDir.absolutePath
+                bt?.let { pb.environment()["KORIOT_BT_BRIDGE"] = it.address; pb.environment()["KORIOT_BT_TOKEN"] = it.token }
                 val p = pb.start()
                 proc = p
                 val started = System.currentTimeMillis()
@@ -121,6 +124,7 @@ class KorService : Service() {
     override fun onDestroy() {
         running = false
         proc?.destroy()
+        bt?.stop()
         multicast?.release()
         wake?.release()
         super.onDestroy()

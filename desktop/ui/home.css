@@ -201,3 +201,6 @@ body.member .tbi:has([data-act="h:add"]), body.member .tbi:has([data-act="h:scan
 .relay-form { margin-top: 10px; grid-template-columns: 2fr 1fr 1fr !important; }
 .radio-list + .radio-list { margin-top: 10px; }
 .relay-form + .pi-btns { margin-top: 8px; }
+/* speaker */
+.media-btns { display: flex; gap: 6px; grid-column: 2 / 4; }
+.media-btns .btn { min-width: 54px; display: inline-flex; align-items: center; justify-content: center; color: #3b3f46; }

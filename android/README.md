@@ -23,12 +23,13 @@ VERSION=0.1.0 ./build.sh                   # → dist/KorIoT-0.1.0.apk
 
 The release APK is signed with the debug key for now: install it by opening the file on the phone (allow installing from that source).
 
-## What works in 0.3
+## What works in 0.4
 
 - The greeting by name; the app opens with no fingerprint.
 - Its own hub: add devices, sign in to eWeLink, Tuya devices with their local key, simulated devices, energy and automations, all running on the phone.
 - **Hubs › Pair with your PC** (the PC's Let Phones Connect link): the phone works through the PC, keeps a copy of the home and stands in when the PC is off.
 - **People** (owner's phone): invite by QR code, roles, permissions per device, hours and time limits, end sessions, the activity log. Opening People and saving changes asks for the fingerprint.
+- **Bluetooth speakers** (Samsung Sound Tower MX-T50): the app opens the speaker's serial link for the core through a small bridge on 127.0.0.1 (`BtBridge`), because Android doesn't let a plain process open Bluetooth sockets. Needs the **Nearby devices** permission, asked at start; the speaker must already be paired with the phone.
 - **Joining a home**: scan the invite with the camera or Hubs › Scan an Invite (`koriot://join` links open the app). The joined phone sees only the devices it was given.
 
 ## Next (see docs/PEERS.md)

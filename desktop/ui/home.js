@@ -13,7 +13,7 @@ const Home = (() => {
   const member = () => !!(H.st && H.st.me && H.st.me.role !== "owner");
   const tabList = () => member() ? ALL_TABS.filter(([id]) => id !== "rules" && id !== "people") : ALL_TABS;
   const PI_STAGES = ["pi-card", "pi-connect", "pi-install", "pi-pair"];
-  const KIND_ICON = { outlet: ["outlet", "outletOn"], light: ["light", "lightOn"] };
+  const KIND_ICON = { outlet: ["outlet", "outletOn"], light: ["light", "lightOn"], speaker: ["speaker", "speakerOn"] };
   const DAYS = ["S", "M", "T", "W", "T", "F", "S"];
   const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -267,6 +267,8 @@ const Home = (() => {
     const parts = [];
     if (has(d, "switch")) parts.push(isOn(d) ? "On" : "Off");
     if (has(d, "brightness") && isOn(d) && val(d, "brightness", "level") !== undefined) parts.push(`${Math.round(val(d, "brightness", "level"))}%`);
+    if (has(d, "volume") && isOn(d) && val(d, "volume", "level") !== undefined) parts.push(val(d, "volume", "muted") ? "muted" : `volume ${Math.round(val(d, "volume", "level"))}`);
+    if (d.kind === "speaker" && isOn(d) && val(d, "light_effect", "effect")) parts.push(`${val(d, "light_effect", "effect")} lights`);
     const cd = val(d, "countdown", "seconds");
     if (cd > 0) parts.push(`timer ${fmtDur(cd)}`);
     return esc(parts.join(" · "));
@@ -281,7 +283,7 @@ const Home = (() => {
   function tileHTML(d) {
     const w = watts(d);
     const route = d.meta && d.meta.route ? d.meta.route : "";
-    const sw = has(d, "switch") ? `<button class="tm-switch ${isOn(d) ? "on" : ""}" data-toggle="${esc(d.id)}" role="switch" aria-checked="${isOn(d)}" aria-label="${esc(d.name)} power" ${d.online ? "" : "disabled"}><span class="tm-off">OFF</span><span class="tm-on">ON</span><span class="tm-knob"></span></button>` : "";
+    const sw = has(d, "switch") ? `<button class="tm-switch ${isOn(d) ? "on" : ""}" data-toggle="${esc(d.id)}" role="switch" aria-checked="${isOn(d)}" aria-label="${esc(d.name)} power" ${d.online || d.kind === "speaker" ? "" : "disabled"}><span class="tm-off">OFF</span><span class="tm-on">ON</span><span class="tm-knob"></span></button>` : "";
     return `<div class="tile ${isOn(d) ? "on" : ""} ${d.online ? "" : "offline"}" data-dev="${esc(d.id)}" tabindex="0" role="button" aria-label="${esc(d.name)} details">
       <div class="t-top">${kindIcon(d, 46)}${sw}</div>
       <div class="t-name">${esc(d.name)}</div>
@@ -325,7 +327,7 @@ const Home = (() => {
   function deviceSheet(id) {
     const d = dev(id);
     if (!d) return;
-    if (!pluginsCache && has(d, "light_effect")) return plugins().then(() => deviceSheet(id), () => { pluginsCache = []; deviceSheet(id); });
+    if (!pluginsCache && (has(d, "light_effect") || has(d, "sound_effect"))) return plugins().then(() => deviceSheet(id), () => { pluginsCache = []; deviceSheet(id); });
     H.sheetDev = id;
     const rooms = H.st.rooms || [];
     const ctrl = [];
@@ -334,7 +336,8 @@ const Home = (() => {
     if (has(d, "color_temp")) ctrl.push(`<label class="ds-row"><span>White</span><input type="range" min="2700" max="6500" step="100" id="ds-ct" class="ct" value="${Math.round(val(d, "color_temp", "kelvin") || 4000)}"><b data-f="ct">${Math.round(val(d, "color_temp", "kelvin") || 0)} K</b></label>`);
     if (has(d, "color")) ctrl.push(`<div class="ds-row"><span>Colour</span><div class="swatches">${[0, 30, 55, 120, 190, 230, 280, 320].map((hue) => `<button class="sw" data-h="${hue}" style="background:hsl(${hue} 90% 55%)" aria-label="Hue ${hue}"></button>`).join("")}</div></div>
       <label class="ds-row"><span></span><input type="range" min="0" max="359" id="ds-hue" class="hue" value="${Math.round(val(d, "color", "h") || 0)}"></label>`);
-    if (has(d, "light_effect")) {
+    if (d.kind === "speaker") ctrl.push(speakerRows(d));
+    if (has(d, "light_effect") && d.kind !== "speaker") {
       const p = (pluginsCache || []).find((x) => x.id === d.plugin);
       const spec = p && (p.capabilities || []).find((c) => c.type === "light_effect");
       const fx = (spec && spec.effects) || [];
@@ -376,6 +379,7 @@ const Home = (() => {
           else if (!fx.value) command(id, "color_temp", "set", { kelvin: val(dev(id), "color_temp", "kelvin") || 4000 });
         };
         const cd = $("#ds-cd", dl); if (cd) cd.onchange = () => command(id, "countdown", "set", { seconds: +cd.value });
+        if (d.kind === "speaker") bindSpeaker(dl, id);
         const lk = $("#ds-lock", dl); if (lk) lk.onclick = () => { lk.classList.toggle("on"); command(id, "child_lock", "set", { on: !val(dev(id), "child_lock", "on") }); };
         const pon = $("#ds-pon", dl); if (pon) pon.onchange = () => command(id, "power_on_state", "set", { state: pon.value });
         const ind = $("#ds-ind", dl); if (ind) ind.onchange = () => command(id, "indicator", "set", { mode: ind.value });
@@ -396,6 +400,7 @@ const Home = (() => {
     if (val(d, "brightness", "level") !== undefined) set("bright", Math.round(val(d, "brightness", "level")) + "%");
     if (val(d, "color_temp", "kelvin") !== undefined) set("ct", Math.round(val(d, "color_temp", "kelvin")) + " K");
     const lk = $("#ds-lock", dl); if (lk) lk.classList.toggle("on", !!val(d, "child_lock", "on"));
+    if (d.kind === "speaker") updateSpeaker(dl, d);
     const pon = $("#ds-pon", dl); if (pon && document.activeElement !== pon && val(d, "power_on_state", "state")) pon.value = val(d, "power_on_state", "state");
     const ind = $("#ds-ind", dl); if (ind && document.activeElement !== ind && val(d, "indicator", "mode")) ind.value = val(d, "indicator", "mode");
     set("mode", lightMode(d));
@@ -404,6 +409,46 @@ const Home = (() => {
     const cd = val(d, "countdown", "seconds");
     set("cd", cd > 0 ? `turns ${isOn(d) ? "off" : "on"} in ${fmtDur(cd)}` : "");
     set("err", d.meta && d.meta.error ? cap(d.meta.error) : "");
+  }
+
+  // ---------------- speakers (Samsung Sound Tower) ----------------
+  const MEDIA_IC = {
+    prev: `<svg viewBox="0 0 20 12" width="22" height="13" aria-hidden="true"><path d="M2 1v10M10 1 3 6l7 5zM18 1l-7 5 7 5z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
+    play: `<svg viewBox="0 0 20 12" width="22" height="13" aria-hidden="true"><path d="M3 1l7 5-7 5z" fill="currentColor"/><path d="M13 1.5v9M17 1.5v9" stroke="currentColor" stroke-width="2.2"/></svg>`,
+    next: `<svg viewBox="0 0 20 12" width="22" height="13" aria-hidden="true"><path d="M18 1v10M10 1l7 5-7 5zM2 1l7 5-7 5z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
+  };
+  const specOf = (d, cap) => { const p = (pluginsCache || []).find((x) => x.id === d.plugin); return p && (p.capabilities || []).find((c) => c.type === cap); };
+  function speakerRows(d) {
+    const vmax = Math.round(val(d, "volume", "max") || 50), vol = Math.round(val(d, "volume", "level") || 0);
+    const lights = (specOf(d, "light_effect") || {}).effects || [];
+    const fx = (specOf(d, "sound_effect") || {}).effects || [];
+    const sw = (idName, on, label) => `<button class="tm-switch ${on ? "on" : ""}" id="${idName}" role="switch" aria-checked="${!!on}" aria-label="${label}"><span class="tm-off">OFF</span><span class="tm-on">ON</span><span class="tm-knob"></span></button>`;
+    return `${has(d, "media") ? `<div class="ds-row"><span>Music</span><div class="media-btns">
+        <button class="btn" data-key="previous" aria-label="Previous">${MEDIA_IC.prev}</button>
+        <button class="btn" data-key="play_pause" aria-label="Play or pause">${MEDIA_IC.play}</button>
+        <button class="btn" data-key="next" aria-label="Next">${MEDIA_IC.next}</button></div></div>` : ""}
+      ${has(d, "volume") ? `<label class="ds-row"><span>Volume</span><input type="range" min="0" max="${vmax}" id="ds-vol" value="${vol}"><b data-f="vol">${vol}</b></label>
+        <div class="ds-row"><span>Mute</span>${sw("ds-mute", val(d, "volume", "muted"), "Mute")}</div>` : ""}
+      ${has(d, "equalizer") ? `<div class="ds-row"><span>Bass boost</span>${sw("ds-bass", val(d, "equalizer", "bass"), "Bass boost")}</div>` : ""}
+      ${lights.length ? `<div class="ds-row"><span>Lights</span><select class="input" id="ds-lights">${lights.map((l) => `<option ${l === val(d, "light_effect", "effect") ? "selected" : ""}>${esc(l)}</option>`).join("")}<option value="Colour" ${val(d, "light_effect", "effect") === "Colour" ? "selected" : ""}>One colour</option></select><b></b></div>` : ""}
+      ${fx.length ? `<div class="ds-row"><span>DJ effect</span><select class="input" id="ds-dj"><option value="Off">Off</option>${fx.map((f) => `<option ${f === val(d, "sound_effect", "effect") ? "selected" : ""}>${esc(f)}</option>`).join("")}</select><b></b></div>` : ""}
+      <p class="muted small">KorIoT can switch the speaker off; it turns on with its own button or with the TV, and KorIoT connects as soon as it's on.</p>`;
+  }
+  function bindSpeaker(dl, id) {
+    $$("[data-key]", dl).forEach((b) => (b.onclick = () => command(id, "media", "send", { key: b.dataset.key })));
+    const vol = $("#ds-vol", dl); if (vol) { vol.oninput = () => { const b = $('[data-f="vol"]', dl); if (b) b.textContent = vol.value; }; vol.onchange = () => command(id, "volume", "set", { level: +vol.value }); }
+    const mute = $("#ds-mute", dl); if (mute) mute.onclick = () => { mute.classList.toggle("on"); command(id, "volume", "mute", { muted: !val(dev(id), "volume", "muted") }); };
+    const bass = $("#ds-bass", dl); if (bass) bass.onclick = () => { bass.classList.toggle("on"); command(id, "equalizer", "set_bass", { bass: !val(dev(id), "equalizer", "bass") }); };
+    const li = $("#ds-lights", dl); if (li) li.onchange = () => command(id, "light_effect", "set", { effect: li.value });
+    const dj = $("#ds-dj", dl); if (dj) dj.onchange = () => command(id, "sound_effect", "set", { effect: dj.value });
+  }
+  function updateSpeaker(dl, d) {
+    const vol = $("#ds-vol", dl), v = val(d, "volume", "level");
+    if (vol && document.activeElement !== vol && v !== undefined) { vol.value = Math.round(v); const b = $('[data-f="vol"]', dl); if (b) b.textContent = Math.round(v); }
+    const mute = $("#ds-mute", dl); if (mute) mute.classList.toggle("on", !!val(d, "volume", "muted"));
+    const bass = $("#ds-bass", dl); if (bass) bass.classList.toggle("on", !!val(d, "equalizer", "bass"));
+    const li = $("#ds-lights", dl), e = val(d, "light_effect", "effect");
+    if (li && document.activeElement !== li && e && [...li.options].some((o) => o.value === e)) li.value = e;
   }
 
   function confirmInline(btn, label) {
@@ -446,6 +491,15 @@ const Home = (() => {
               <label class="field wide"><span>Device ID</span><input class="input" id="ad-rid" value="${esc(prefill.id || "")}" placeholder="bf1234567890abcdef" spellcheck="false"></label>
               <label class="field wide"><span>Local key (16 characters)</span><input class="input" id="ad-key" type="password" autocomplete="off" spellcheck="false" placeholder="from the vendor app's device list"></label>`;
             $("#ad-help", dl).textContent = "Scan the Network finds the IP, ID and protocol. The local key comes from the vendor's cloud: Accounts (VTA+, OZOM) brings in every device with its key. It stays on the hub.";
+          } else if (p.driver === "samsung-spp") {
+            $("#ad-conn", dl).innerHTML = `<label class="field wide"><span>Bluetooth address</span><input class="input" id="ad-mac" list="ad-paired" value="${esc(prefill.mac || "")}" placeholder="84:D3:52:…" spellcheck="false" autocomplete="off"><datalist id="ad-paired"></datalist></label>`;
+            $("#ad-help", dl).textContent = "Pair the speaker with this phone or PC in the system's Bluetooth settings first. On the phone KorIoT lists the paired devices here; on a PC, Windows' Bluetooth settings show the address under the speaker's properties.";
+            hapi("/bluetooth/paired").then((r) => {
+              const dlist = $("#ad-paired", dl); if (!dlist || !r.devices) return;
+              dlist.innerHTML = r.devices.map((x) => `<option value="${esc(x.mac)}">${esc(x.name)}</option>`).join("");
+              const sp = r.devices.find((x) => /MX-T|Sound Tower|\[AV\]/i.test(x.name || ""));
+              const m = $("#ad-mac", dl); if (sp && m && !m.value) { m.value = sp.mac; const n = $("#ad-name", dl); if (n && !n.value) n.value = "Speaker"; }
+            }).catch(() => {});
           } else {
             $("#ad-conn", dl).innerHTML = "";
             $("#ad-help", dl).textContent = "This device type has no connection settings yet.";
@@ -471,6 +525,10 @@ const Home = (() => {
             body.key = $("#ad-key", dl).value; body.version = $("#ad-ver", dl).value;
             if (body.key.length !== 16) throw new Error("the local key must be exactly 16 characters");
             if (!body.remote_id) throw new Error("enter the device ID");
+          }
+          if (p.driver === "samsung-spp") {
+            body.address = $("#ad-mac", dl).value.trim().toUpperCase();
+            if (!/^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}$/.test(body.address)) throw new Error("enter the speaker's Bluetooth address, like 84:D3:52:1A:51:DF");
           }
           if (room && room !== "__new" && !(H.st.rooms || []).includes(room)) await addRoom(room);
           await hapi("/devices", body);

@@ -76,7 +76,7 @@ func (m *Manifest) ToRaw(cmd model.Command, current model.State) (Raw, error) {
 			return out, nil
 		}
 		if cmd.Capability == model.CapColor {
-			if _, has := params["v"]; !has && b.Kind == "tuya_hsv_hex" {
+			if _, has := params["v"]; !has && (b.Kind == "tuya_hsv_hex" || b.Kind == "rgb_hex") {
 				p := map[string]any{}
 				for k, v := range params {
 					p[k] = v
@@ -263,6 +263,18 @@ func encodeValue(b *Binding, capability string, v any) (any, error) {
 			val = 100
 		}
 		return EncodeTuyaHSV(h, s, val), nil
+	case "rgb_hex":
+		p, ok := v.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("color needs h,s,v")
+		}
+		h, _ := model.ToFloat(p["h"])
+		s, _ := model.ToFloat(p["s"])
+		val, okv := model.ToFloat(p["v"])
+		if !okv {
+			val = 100
+		}
+		return EncodeRGBHex(h, s, val), nil
 	}
 	return nil, fmt.Errorf("cannot encode kind %q", b.Kind)
 }
@@ -326,8 +338,72 @@ func decodeValue(b *Binding, capability string, v any) (any, error) {
 			return nil, err
 		}
 		return map[string]any{"h": h, "s": sat, "v": val}, nil
+	case "rgb_hex":
+		s, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("want hex string")
+		}
+		h, sat, val, err := DecodeRGBHex(s)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"h": h, "s": sat, "v": val}, nil
 	}
 	return nil, fmt.Errorf("cannot decode kind %q", b.Kind)
+}
+
+// EncodeRGBHex turns h (0-360), s and v (0-100) into "rrggbb".
+func EncodeRGBHex(h, s, v float64) string {
+	h = math.Mod(clamp(h, 0, 360), 360) / 60
+	s, v = clamp(s, 0, 100)/100, clamp(v, 0, 100)/100
+	c := v * s
+	x := c * (1 - math.Abs(math.Mod(h, 2)-1))
+	var r, g, b float64
+	switch int(h) {
+	case 0:
+		r, g = c, x
+	case 1:
+		r, g = x, c
+	case 2:
+		g, b = c, x
+	case 3:
+		g, b = x, c
+	case 4:
+		r, b = x, c
+	default:
+		r, b = c, x
+	}
+	m := v - c
+	to := func(f float64) int { return int(math.Round((f + m) * 255)) }
+	return fmt.Sprintf("%02x%02x%02x", to(r), to(g), to(b))
+}
+
+// DecodeRGBHex turns "rrggbb" into h (0-360), s and v (0-100).
+func DecodeRGBHex(s string) (h, sat, v float64, err error) {
+	b, err := hex.DecodeString(s)
+	if err != nil || len(b) != 3 {
+		return 0, 0, 0, fmt.Errorf("bad rgb %q", s)
+	}
+	r, g, bl := float64(b[0])/255, float64(b[1])/255, float64(b[2])/255
+	mx, mn := math.Max(r, math.Max(g, bl)), math.Min(r, math.Min(g, bl))
+	d := mx - mn
+	switch {
+	case d == 0:
+		h = 0
+	case mx == r:
+		h = 60 * math.Mod((g-bl)/d, 6)
+	case mx == g:
+		h = 60 * ((bl-r)/d + 2)
+	default:
+		h = 60 * ((r-g)/d + 4)
+	}
+	if h < 0 {
+		h += 360
+	}
+	if mx > 0 {
+		sat = d / mx * 100
+	}
+	return math.Round(h), math.Round(sat), math.Round(mx * 100), nil
 }
 
 // EncodeTuyaHSV encodes h (0-360), s and v (0-100) as Tuya's 12-hex-digit colour_data_v2.

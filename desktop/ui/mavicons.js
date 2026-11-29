@@ -119,6 +119,19 @@ const MAV_ICONS = {
     <circle cx="32" cy="38" r="4" fill="#1f6fd6"/>
     <path d="M24 30a11 11 0 0 1 16 0M19 25a18 18 0 0 1 26 0" fill="none" stroke="#1f6fd6" stroke-width="3.4" stroke-linecap="round"/>
     <path d="M10 28a22 22 0 0 1 44 0C42 24 22 24 10 28z" fill="url(#mg-shine)" opacity=".7"/></g>`,
+  // a party speaker tower: dark cabinet, tweeter and two woofers
+  speaker: `<g filter="url(#mf-drop)"><rect x="15" y="4" width="34" height="56" rx="5" fill="#2b2e34"/><rect x="15.5" y="4.5" width="33" height="55" rx="4.5" fill="none" stroke="#5a5e65"/>
+    <circle cx="32" cy="13" r="4" fill="#4a4e56" stroke="#1b1d21"/><circle cx="32" cy="13" r="1.6" fill="#8c8f94"/>
+    <circle cx="32" cy="29" r="10" fill="#3b3f46" stroke="#1b1d21"/><circle cx="32" cy="29" r="6" fill="#25282d"/><circle cx="32" cy="29" r="2.4" fill="#5a5e65"/>
+    <circle cx="32" cy="48" r="9" fill="#3b3f46" stroke="#1b1d21"/><circle cx="32" cy="48" r="5.4" fill="#25282d"/><circle cx="32" cy="48" r="2.2" fill="#5a5e65"/>
+    <path d="M16 9c0-3 2-4.5 5-4.5h22c3 0 5 1.5 5 4.5v5C36 16 26 16 16 14z" fill="url(#mg-shine)" opacity=".35"/></g>`,
+  speakerOn: `<g filter="url(#mf-drop)"><rect x="15" y="4" width="34" height="56" rx="5" fill="#2b2e34"/><rect x="15.5" y="4.5" width="33" height="55" rx="4.5" fill="none" stroke="#5a5e65"/>
+    <circle cx="32" cy="13" r="4" fill="#4a4e56" stroke="#1b1d21"/><circle cx="32" cy="13" r="1.6" fill="#8c8f94"/>
+    <circle cx="32" cy="29" r="11.5" fill="none" stroke="#ff4fd8" stroke-width="1.6" opacity=".9"/>
+    <circle cx="32" cy="29" r="10" fill="#3b3f46" stroke="#1b1d21"/><circle cx="32" cy="29" r="6" fill="#25282d"/><circle cx="32" cy="29" r="2.4" fill="#5a5e65"/>
+    <circle cx="32" cy="48" r="10.5" fill="none" stroke="#4fb3ff" stroke-width="1.6" opacity=".9"/>
+    <circle cx="32" cy="48" r="9" fill="#3b3f46" stroke="#1b1d21"/><circle cx="32" cy="48" r="5.4" fill="#25282d"/><circle cx="32" cy="48" r="2.2" fill="#5a5e65"/>
+    <path d="M16 9c0-3 2-4.5 5-4.5h22c3 0 5 1.5 5 4.5v5C36 16 26 16 16 14z" fill="url(#mg-shine)" opacity=".35"/></g>`,
   // the real phone: silver body, lit screen with radio waves
   phone: `<g filter="url(#mf-drop)"><rect x="15" y="4" width="30" height="56" rx="6" fill="url(#mg-alu)"/>
     <rect x="15.5" y="4.5" width="29" height="55" rx="5.5" fill="none" stroke="#8c8f94"/>

@@ -256,6 +256,32 @@ func (e *Engine) phoneClockOffset(serial string) (float64, error) {
 	return (before+after)/2 - phone, nil
 }
 
+// phoneUTCOffset returns the phone's time zone offset from UTC in seconds
+// (from `date +%z`, e.g. -0500 → -18000).
+func (e *Engine) phoneUTCOffset(serial string) (float64, error) {
+	out, err := e.adbQuick(5*time.Second, serial, "shell", "date", "+%z")
+	if err != nil {
+		return 0, err
+	}
+	return parseUTCOffset(strings.TrimSpace(out))
+}
+
+func parseUTCOffset(z string) (float64, error) {
+	if len(z) != 5 || (z[0] != '+' && z[0] != '-') {
+		return 0, fmt.Errorf("phone time zone: %q", z)
+	}
+	h, err1 := strconv.Atoi(z[1:3])
+	m, err2 := strconv.Atoi(z[3:5])
+	if err1 != nil || err2 != nil {
+		return 0, fmt.Errorf("phone time zone: %q", z)
+	}
+	s := float64(h*3600 + m*60)
+	if z[0] == '-' {
+		s = -s
+	}
+	return s, nil
+}
+
 var pctBracket = regexp.MustCompile(`\[\s*(\d{1,3})%\]`)
 
 // pullPhoneLog fetches the HCI snoop log from the phone into the session and parses it.

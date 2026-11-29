@@ -28,11 +28,12 @@ import (
 	"github.com/jose00735/koriot/core/store"
 
 	_ "github.com/jose00735/koriot/core/driver/ewelink" // drivers register themselves
+	_ "github.com/jose00735/koriot/core/driver/samsungspp"
 	_ "github.com/jose00735/koriot/core/driver/sim"
 )
 
 // Version of the core.
-const Version = "0.13.0"
+const Version = "0.14.0"
 
 // Options configure a hub.
 type Options struct {

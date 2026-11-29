@@ -308,6 +308,12 @@ func (e *Engine) finishPhoneCapture(c *Capture) {
 	for _, o := range c.offsets {
 		offset += o / float64(len(c.offsets))
 	}
+	// Android stamps btsnoop records in the phone's local time, not UTC
+	// (a Bogotá phone is 5 h behind the tags without this)
+	if gmt, err := e.phoneUTCOffset(c.Phone); err == nil {
+		offset -= gmt
+		e.Log("capture", "info", fmt.Sprintf("phone time zone %+.0f s from UTC", gmt))
+	}
 	result := ""
 	pctx, cancel := context.WithCancel(context.Background())
 	c.mu.Lock()

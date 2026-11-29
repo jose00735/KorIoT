@@ -90,6 +90,8 @@ A device is a set of capabilities. UI widgets, automations and Alexa only ever s
 | `countdown` | `seconds` | `set{seconds}` |
 | `volume` | `level` 0–100, `muted` | `set{level}`, `mute{muted}` |
 | `equalizer` | `preset`, `bass` | `set{preset}`, `set_bass{bass}` |
+| `media` | — | `send{key}`: `play_pause`, `next`, `previous` |
+| `sound_effect` | `effect` | `set{effect}` (a speaker's DJ effects; `Off` stops them) |
 | `climate` | `mode`, `target_c`, `fan`, `current_c` | `set{...}` |
 | `ir_remote` | — | `send{code}`, `learn{}` |
 

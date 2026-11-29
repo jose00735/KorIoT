@@ -21,7 +21,7 @@ const SchemaV1 = "koriot.plugin/v1"
 // Binding ties one capability field to one raw driver value.
 type Binding struct {
 	Key       string         `json:"key"`
-	Kind      string         `json:"kind"` // bool, int, string, enum, tuya_hsv_hex, bytes_hex
+	Kind      string         `json:"kind"` // bool, int, string, enum, tuya_hsv_hex, rgb_hex, bytes_hex
 	RawMin    *float64       `json:"raw_min,omitempty"`
 	RawMax    *float64       `json:"raw_max,omitempty"`
 	Scale     float64        `json:"scale,omitempty"` // capability = raw * scale
@@ -76,7 +76,7 @@ var idRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 var drivers = map[string]bool{"tuya-local": true, "tuya-ble": true, "tuya-cloud": true,
 	"ewelink-lan": true, "ewelink-cloud": true, "ble-gatt": true, "mqtt": true,
-	"http": true, "ir": true, "sim": true}
+	"http": true, "ir": true, "sim": true, "samsung-spp": true}
 
 // Route names, in the order the hub tries them at home.
 var Routes = []string{"local", "ble", "cloud"}
@@ -85,7 +85,7 @@ var kinds = map[string]bool{"light": true, "outlet": true, "meter": true, "speak
 	"tv": true, "sensor": true, "other": true}
 
 var bindKinds = map[string]bool{"tuya_light_level": true, "bool": true, "int": true, "string": true, "enum": true,
-	"tuya_hsv_hex": true, "bytes_hex": true}
+	"tuya_hsv_hex": true, "bytes_hex": true, "rgb_hex": true}
 
 // Validate checks a manifest for structural mistakes.
 func (m *Manifest) Validate() error {
@@ -230,8 +230,10 @@ func defaultField(capability string) string {
 		return "level"
 	case model.CapColorTemp:
 		return "kelvin"
-	case model.CapLightEffect:
+	case model.CapLightEffect, model.CapSoundEffect:
 		return "effect"
+	case model.CapMedia:
+		return "key"
 	case model.CapCountdown:
 		return "seconds"
 	case model.CapEqualizer:

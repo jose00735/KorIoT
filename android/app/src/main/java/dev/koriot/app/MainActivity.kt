@@ -72,10 +72,12 @@ class MainActivity : AppCompatActivity() {
             WindowInsetsCompat.CONSUMED
         }
         setContentView(root)
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
+        // notifications, and "Nearby devices" for Bluetooth speakers
+        val ask = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= 33) ask += Manifest.permission.POST_NOTIFICATIONS
+        if (Build.VERSION.SDK_INT >= 31) ask += Manifest.permission.BLUETOOTH_CONNECT
+        ask.removeAll { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+        if (ask.isNotEmpty()) requestPermissions(ask.toTypedArray(), 1)
         KorService.start(this)
         joinLink = intent?.dataString?.takeIf { it.startsWith("koriot://join") }
         opened() // the fingerprint guards People, roles and permissions, not the app itself
