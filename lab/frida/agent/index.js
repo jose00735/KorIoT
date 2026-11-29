@@ -423,6 +423,10 @@ function appChecks() {
       for (const o of P[m].overloads) {
         o.implementation = function () {
           const arg = arguments.length ? String(arguments[0]) : "";
+          if ((m === "getPackageInfo" || m === "getApplicationInfo") && ROOT_PKGS.indexOf(arg) >= 0) {
+            emit({ type: "appcheck", what: "root probe", arg: "app " + arg, result: "hidden" });
+            throw Java.use("android.content.pm.PackageManager$NameNotFoundException").$new(arg);
+          }
           let r, err = null, thrown = null;
           try { r = o.apply(this, arguments); } catch (e) { thrown = e; err = String(e); }
           if (/vending|gms|google|\.licensing/.test(arg) || m.indexOf("Install") >= 0) {
@@ -439,9 +443,129 @@ function appChecks() {
   });
 }
 
+// The emulator is rooted (that's how Frida and the certificate get in), and
+// some apps refuse to run on a rooted phone. Hide the usual signs, in Java and
+// in native code, and log every probe as a "root probe" app check.
+const ROOT_PATH = /(\/su$|\/su\/|\/sbin\/.magisk|magisk|busybox|superuser|supersu|daemonsu|xposed|frida|re\.frida)/i;
+const ROOT_PKGS = ["com.topjohnwu.magisk", "eu.chainfire.supersu", "com.noshufou.android.su", "com.noshufou.android.su.elite",
+  "com.koushikdutta.superuser", "com.thirdparty.superuser", "com.yellowes.su", "com.kingroot.kinguser", "com.kingo.root",
+  "com.smedialink.oneclickroot", "com.zhiqupk.root.global", "com.alephzain.framaroot", "de.robv.android.xposed.installer",
+  "com.saurik.substrate", "org.lsposed.manager", "io.github.vvb2060.magisk"];
+const ROOT_PROPS = { "ro.debuggable": "0", "ro.secure": "1", "ro.build.tags": "release-keys", "ro.build.type": "user",
+  "service.adb.root": "0", "ro.boot.verifiedbootstate": "green", "ro.boot.flash.locked": "1", "ro.boot.veritymode": "enforcing" };
+const seenProbe = {};
+function rootProbe(kind, target) {
+  const k = kind + " " + target;
+  if (seenProbe[k]) return;
+  seenProbe[k] = true;
+  emit({ type: "appcheck", what: "root probe", arg: k, result: "hidden" });
+}
+const isSuCommand = (cmd) => /(^|[\s\/;|&])(su|magisk|busybox)(\s|$)|which\s+su|\bmount\b.*\bsystem\b/.test(cmd);
+
+function hideRootJava() {
+  tryHook("Build.TAGS", () => {
+    const B = Java.use("android.os.Build");
+    if (String(B.TAGS.value) !== "release-keys") B.TAGS.value = "release-keys";
+    if (String(B.TYPE.value) !== "user") B.TYPE.value = "user";
+  });
+  tryHook("File (root files)", () => {
+    const F = Java.use("java.io.File");
+    for (const m of ["exists", "canExecute", "canRead", "isFile", "isDirectory"]) {
+      const o = F[m].overload();
+      o.implementation = function () {
+        const p = String(this.getAbsolutePath());
+        if (ROOT_PATH.test(p)) { rootProbe("file", p); return false; }
+        return o.call(this);
+      };
+    }
+  });
+  tryHook("Runtime.exec (su)", () => {
+    const R = Java.use("java.lang.Runtime");
+    const IOE = Java.use("java.io.IOException");
+    for (const o of R.exec.overloads) {
+      o.implementation = function () {
+        const c = arguments[0];
+        const cmd = typeof c === "string" ? c : c && c.length !== undefined ? Array.from(c).join(" ") : String(c);
+        if (isSuCommand(cmd)) { rootProbe("command", cmd); throw IOE.$new("Cannot run program: not found"); }
+        return o.apply(this, arguments);
+      };
+    }
+  });
+  tryHook("ProcessBuilder.start (su)", () => {
+    const PB = Java.use("java.lang.ProcessBuilder");
+    const IOE = Java.use("java.io.IOException");
+    PB.start.implementation = function () {
+      const cmd = String(this.command().toString()).replace(/[\[\],]/g, " ");
+      if (isSuCommand(cmd)) { rootProbe("command", cmd.trim()); throw IOE.$new("Cannot run program: not found"); }
+      return this.start();
+    };
+  });
+  tryHook("SystemProperties.get (root props)", () => {
+    const SP = Java.use("android.os.SystemProperties");
+    for (const o of SP.get.overloads) {
+      o.implementation = function () {
+        const k = String(arguments[0]);
+        if (Object.prototype.hasOwnProperty.call(ROOT_PROPS, k)) { rootProbe("property", k); return ROOT_PROPS[k]; }
+        return o.apply(this, arguments);
+      };
+    }
+  });
+}
+
+// Native code (C/C++ libraries in the app) checks the same files and
+// properties through libc.
+function hideRootNative() {
+  let libc;
+  try { libc = Process.getModuleByName("libc.so"); } catch (e) {
+    emit({ type: "hook", ok: false, name: "libc (root files)", error: String(e) });
+    return;
+  }
+  const pathFns = { access: 0, fopen: 0, stat: 0, lstat: 0, faccessat: 1, fstatat: 1, newfstatat: 1 };
+  for (const [fn, idx] of Object.entries(pathFns)) {
+    const addr = libc.findExportByName(fn);
+    if (!addr) continue;
+    tryHook("libc." + fn + " (root files)", () => {
+      Interceptor.attach(addr, {
+        onEnter(args) {
+          const ptrArg = args[idx];
+          if (ptrArg.isNull()) return;
+          let p;
+          try { p = ptrArg.readCString(); } catch (_) { return; }
+          if (p && ROOT_PATH.test(p)) {
+            rootProbe("file", p);
+            this.fake = Memory.allocUtf8String("/nonexistent/koriot");
+            args[idx] = this.fake;
+          }
+        },
+      });
+    });
+  }
+  const getprop = libc.findExportByName("__system_property_get");
+  if (getprop) {
+    tryHook("libc.__system_property_get (root props)", () => {
+      Interceptor.attach(getprop, {
+        onEnter(args) {
+          this.key = args[0].readCString();
+          this.out = args[1];
+        },
+        onLeave(ret) {
+          if (this.key && Object.prototype.hasOwnProperty.call(ROOT_PROPS, this.key)) {
+            rootProbe("property", this.key);
+            this.out.writeUtf8String(ROOT_PROPS[this.key]);
+            ret.replace(ROOT_PROPS[this.key].length);
+          }
+        },
+      });
+    });
+  }
+}
+
+hideRootNative();
+
 Java.perform(() => {
   unpin();
   crypto();
+  hideRootJava();
   appChecks();
   whenAppLoaded("app checks", (f) => {
     emit({ type: "appcheck", what: "app class loader ready" });
