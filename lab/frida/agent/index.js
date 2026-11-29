@@ -300,8 +300,43 @@ rpc.exports = {
   },
 };
 
+// Apps built on Google Play services refuse to start (or nag with an
+// "update Google Play services" dialog) when the emulator's copy is older
+// than they want. Report it as up to date and keep the dialogs away; the
+// emulator still has the real services for what the app actually calls.
+function gms(attempt = 0) {
+  const results = [
+    ["com.google.android.gms.common.GoogleApiAvailability", ["isGooglePlayServicesAvailable"], 0],
+    ["com.google.android.gms.common.GoogleApiAvailabilityLight", ["isGooglePlayServicesAvailable"], 0],
+    ["com.google.android.gms.common.GooglePlayServicesUtil", ["isGooglePlayServicesAvailable"], 0],
+    ["com.google.android.gms.common.GooglePlayServicesUtilLight", ["isGooglePlayServicesAvailable"], 0],
+    ["com.google.android.gms.common.GoogleApiAvailability", ["showErrorDialogFragment", "showErrorNotification"], "skip"],
+    ["com.google.android.gms.common.GooglePlayServicesUtil", ["showErrorDialogFragment", "showErrorNotification"], "skip"],
+  ];
+  let missing = 0;
+  for (const [cls, methods, ret] of results) {
+    let C;
+    try { C = Java.use(cls); } catch (_) { missing++; continue; }
+    for (const m of methods) {
+      if (!C[m]) continue;
+      tryHook(cls.split(".").pop() + "." + m, () => {
+        for (const o of C[m].overloads) {
+          o.implementation = function () {
+            const t = o.returnType.name;
+            if (ret === "skip") return t === "boolean" ? false : undefined;
+            return ret;
+          };
+        }
+      });
+    }
+  }
+  // the app's own classes may not be loadable yet right after a spawn
+  if (missing === results.length && attempt < 20) setTimeout(() => Java.perform(() => gms(attempt + 1)), 500);
+}
+
 Java.perform(() => {
   unpin();
   crypto();
+  gms();
   emit({ type: "ready" });
 });
