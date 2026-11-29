@@ -108,6 +108,7 @@ func (m *Manager) DeskHandler() http.Handler {
 		}
 		writeJSON(w, map[string]string{"id": id})
 	})
+	m.vendorRoutes(mux)
 	return mux
 }
 

@@ -35,6 +35,7 @@
     <symbol id="i-caret" viewBox="0 0 16 16"><path d="M4.5 6.5 8 10l3.5-3.5z" fill="currentColor"/></symbol>
     <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-wifi" viewBox="0 0 16 16"><path d="M2 6.5a8.5 8.5 0 0 1 12 0M4.3 8.9a5.2 5.2 0 0 1 7.4 0M6.6 11.2a2 2 0 0 1 2.8 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="13.2" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 16 16"><path d="M4.5 12.5a2.8 2.8 0 0 1-.3-5.6 3.8 3.8 0 0 1 7.2-1.3 3.3 3.3 0 1 1 .6 6.9z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
     <symbol id="i-hub" viewBox="0 0 16 16"><rect x="2" y="5" width="12" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M11 5l1.5-2.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="5.5" cy="9" r="1" fill="currentColor"/><circle cx="8.5" cy="9" r="1" fill="currentColor"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 16 16"><path d="M9 1.8 3.5 9h4L6.8 14.2 12.5 7h-4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
     <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.5V8l2.5 1.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
@@ -62,6 +63,7 @@
       </div><span class="tbl">Home · Lab</span></div>
       <div class="tbi home-only"><button class="tx" data-act="h:add" title="Add a device" aria-label="Add Device"><svg class="ic"><use href="#i-plus"/></svg></button><span class="tbl">Add Device</span></div>
       <div class="tbi home-only"><button class="tx" data-act="h:scan" title="Find Tuya devices on your Wi-Fi" aria-label="Scan Network"><svg class="ic"><use href="#i-wifi"/></svg></button><span class="tbl">Scan</span></div>
+      <div class="tbi home-only"><button class="tx" data-act="h:vendor:vta-plus" title="Bring in the devices from your VTA+ account, with their keys" aria-label="VTA+ account"><svg class="ic"><use href="#i-cloud"/></svg></button><span class="tbl">VTA+</span></div>
       <div class="tbi home-only"><button class="tx" data-act="h:rule" title="New automation" aria-label="New Rule"><svg class="ic"><use href="#i-clock"/></svg></button><span class="tbl">New Rule</span></div>
       <div class="tbi home-only"><button class="tx hub-btn" data-act="h:tab:hubs" id="tb-hub" title="Which hub controls the home" aria-label="Hub"><svg class="ic"><use href="#i-hub"/></svg></button><span class="tbl" id="tb-hub-l">This PC</span></div>
       <div class="tbi lab-only"><div class="seg-ctl">
@@ -79,6 +81,7 @@
           <div class="menu-h">Home</div>
           <button role="menuitem" data-act="h:add">Add Device…</button>
           <button role="menuitem" data-act="h:scan">Scan the Network…</button>
+          <button role="menuitem" data-act="h:vendor:vta-plus">Import from VTA+…</button>
           <button role="menuitem" data-act="h:rule">New Automation…</button>
           <button role="menuitem" data-act="h:settings">Home Settings…</button>
           <button role="menuitem" data-act="h:tab:hubs">Hubs &amp; Raspberry Pi…</button>

@@ -31,6 +31,9 @@ type FoundDevice struct {
 	PluginName string `json:"plugin_name,omitempty"`
 	InHome     string `json:"in_home,omitempty"` // KorIoT device id when already added
 	KeyChanged bool   `json:"key_changed,omitempty"`
+	Home       string `json:"home,omitempty"`    // vendor-cloud home it is in
+	Online     *bool  `json:"online,omitempty"`  // as the vendor cloud sees it
+	Gateway    bool   `json:"gateway,omitempty"` // behind a gateway (Bluetooth/Zigbee): no direct Wi-Fi control
 	key        string
 }
 
@@ -216,6 +219,13 @@ func (m *Manager) Found(session string) ([]FoundDevice, error) {
 	if err != nil {
 		return nil, err
 	}
+	m.markFound(found)
+	return found, nil
+}
+
+// markFound adds plugin suggestions and whether each device is already in the
+// home (from the active hub's view).
+func (m *Manager) markFound(found []FoundDevice) {
 	ms := m.Local.Plugins()
 	var cfg struct {
 		Devices []struct {
@@ -230,13 +240,15 @@ func (m *Manager) Found(session string) ([]FoundDevice, error) {
 		if p := suggest(d, ms); p != nil {
 			d.Plugin, d.PluginName = p.ID, p.Name
 		}
+		if d.Gateway {
+			d.Plugin, d.PluginName = "", ""
+		}
 		for _, c := range cfg.Devices {
 			if c.RemoteID == d.RemoteID {
 				d.InHome, d.KeyChanged = c.ID, c.Key != d.key
 			}
 		}
 	}
-	return found, nil
 }
 
 // AddFound adds a found device to the home (or updates its key).
@@ -258,15 +270,22 @@ func (m *Manager) AddFound(session, remoteID, name, room, pluginID string) (stri
 	if d == nil {
 		return "", errors.New("that device is not in this capture")
 	}
-	all, _ := m.Found(session)
-	for _, f := range all {
-		if f.RemoteID == remoteID && f.InHome != "" {
-			body, _ := json.Marshal(map[string]string{"key": d.key})
-			if err := m.homeCall("PATCH", "/devices/"+f.InHome, body, nil); err != nil {
-				return "", err
-			}
-			return f.InHome, nil
+	return m.addFound(d, name, room, pluginID)
+}
+
+// addFound adds a device to the home, or updates the key of the one already there.
+func (m *Manager) addFound(d *FoundDevice, name, room, pluginID string) (string, error) {
+	one := []FoundDevice{*d}
+	m.markFound(one)
+	if one[0].InHome != "" {
+		body, _ := json.Marshal(map[string]string{"key": d.key})
+		if err := m.homeCall("PATCH", "/devices/"+one[0].InHome, body, nil); err != nil {
+			return "", err
 		}
+		return one[0].InHome, nil
+	}
+	if d.Gateway {
+		return "", errors.New("this device sits behind a gateway (Bluetooth/Zigbee): KorIoT can't control it directly yet")
 	}
 	if pluginID == "" {
 		return "", errors.New("choose the device type")

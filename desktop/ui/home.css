@@ -158,3 +158,9 @@ svg.chart .xd { fill: #2f7fe0; stroke: #fff; stroke-width: 2; }
 .radio-list b { color: var(--ink); }
 code { font: 11px var(--mono); background: #eef0f3; padding: 0 3px; border-radius: 3px; }
 .vm-status.down .dot { background: radial-gradient(circle at 40% 35%, #ff9a8f, #c9271b); }
+
+/* vendor account sheet */
+.hform .steps-list { margin: 6px 0 10px 20px; padding: 0; line-height: 1.7; }
+.hform .steps-list .val { margin-left: 6px; font-size: 11px; }
+#vs-btns .btn { margin-left: 8px; }
+.hform table.list td:first-child { min-width: 130px; }

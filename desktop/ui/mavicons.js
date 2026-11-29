@@ -53,6 +53,10 @@ const MAV_ICONS = {
     <rect x="44" y="35" width="10" height="9" rx="1" fill="url(#mg-alu)"/><rect x="9" y="38" width="9" height="6" rx="1" fill="url(#mg-alu)"/>
     <circle cx="11" cy="45" r="1.6" fill="#e0b24a"/><circle cx="53" cy="19.5" r="1.6" fill="#e0b24a"/>
     <path d="M18 30h5M18 33h5M38 30h4M38 33h4" stroke="#8fd3a3" stroke-width=".9"/></g>`,
+  cloud: `<g filter="url(#mf-drop)"><path d="M18 48a11 11 0 0 1-1.5-21.9A14.5 14.5 0 0 1 44 21.5 12.5 12.5 0 1 1 46.5 48z" fill="url(#mg-blue)"/>
+    <path d="M18.5 47.3a10.3 10.3 0 0 1-1.4-20.5l.5-.1.2-.5A13.8 13.8 0 0 1 43.4 22l.3.4.5-.1a11.8 11.8 0 1 1 2.3 25z" fill="none" stroke="#fff" stroke-opacity=".35"/>
+    <path d="M17 30c2-8 9-13 17-12 4 .5 7 2.5 9 5-10-2-19 1-26 7z" fill="url(#mg-shine)"/>
+    <path d="M26 38l5 4 8-9" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></g>`,
   hub: `<g filter="url(#mf-drop)"><path d="M42 12l4-6" stroke="#5a5e65" stroke-width="2.4" stroke-linecap="round"/><circle cx="46.5" cy="5.5" r="2.4" fill="url(#mg-blue)"/>
     <rect x="8" y="14" width="48" height="38" rx="10" fill="url(#mg-alu)"/><rect x="8.5" y="14.5" width="47" height="37" rx="9.5" fill="none" stroke="#8c8f94"/>
     <path d="M22 31a14 14 0 0 1 20 0M26 35.5a8 8 0 0 1 12 0" fill="none" stroke="#3b8ff0" stroke-width="2.8" stroke-linecap="round"/><circle cx="32" cy="40" r="2.6" fill="#3b8ff0"/>

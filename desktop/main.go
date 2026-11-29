@@ -23,7 +23,7 @@ import (
 //go:embed ui
 var uiFiles embed.FS
 
-var version = "0.7.1"
+var version = "0.8.0"
 
 func main() {
 	browser := flag.Bool("browser", false, "serve the UI and print its URL instead of opening a window")

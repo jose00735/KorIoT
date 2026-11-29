@@ -243,6 +243,8 @@ function secrets(samples, signInputs) {
     try {
       const ctx = Java.use("android.app.ActivityThread").currentApplication().getApplicationContext();
       const info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0x40);
+      out.package = String(ctx.getPackageName());
+      out.versionName = String(info.versionName.value);
       const sigs = info.signatures.value;
       const MD = Java.use("java.security.MessageDigest");
       for (let i = 0; i < sigs.length; i++) {

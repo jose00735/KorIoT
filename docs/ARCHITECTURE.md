@@ -163,6 +163,29 @@ koriot/<home>/alexa/resp/<corrId>         hub's answer
 
 The node never holds device keys or protocol logic. It relays BLE, IR and TCP bytes, so a Tuya plug in another house is controlled by the hub's own Tuya driver, tunnelled through the node's TCP relay. New protocols therefore never need a firmware update.
 
+## Vendor accounts (Tuya-based apps)
+
+Home › **VTA+** signs in to the vendor's cloud the way its app does and lists
+the account's devices with their local keys, so they can be added with one
+click (or have their key updated after re-pairing). `core/cloud/tuya`:
+
+- Every request is a form POST to `<host>/api.json`, signed with
+  HMAC-SHA256 over the sorted, whitelisted parameters joined with `||`
+  (`postData` is replaced by its MD5, halves swapped). The signing key is
+  `package_certSHA256_apkKey_appSecret`.
+- Bodies and replies are AES-128-GCM (`et=3`: base64 of IV‖ciphertext‖tag).
+  The per-request key is the first 16 hex characters of HMAC-SHA256 keyed by
+  the request id over the signing key (plus `_ecode` once signed in).
+- Sign-in: `smartlife.m.user.username.token.get` hands out an RSA key; the
+  password goes as RSA-PKCS#1(md5hex(password)) to
+  `smartlife.m.user.email.password.login`, which returns `sid` and `ecode`.
+  Then `m.life.home.space.list` and `m.life.my.group.device.list` (per home).
+- The app-specific parts (app id/secret, signing certificate, the key shipped
+  in the APK) are read once from the app in the Lab's emulator with Frida
+  (`run_frida.py --secrets`), checked against signatures the app produced,
+  and kept on the PC. Nothing vendor-specific is in this repository. The
+  password is never stored; the session is, on the PC only.
+
 ## Cloud, cheapest possible
 
 - **Broker:** Mosquitto on an always-free VM (Oracle Cloud Always Free or Google Cloud e2-micro; check the provider's current free-tier terms before creating it). Mosquitto idles at a few MB of RAM.

@@ -177,6 +177,7 @@ const Home = (() => {
   // toolbar and menu actions ("h:…"); `act` stays the app's error-reporting wrapper
   function onAction(name) {
     if (name.startsWith("tab:")) return select(name.slice(4));
+    if (name.startsWith("vendor:")) return vendorSheet(name.slice(7));
     switch (name) {
       case "add": return addDeviceSheet();
       case "scan": return scanSheet();
@@ -218,7 +219,7 @@ const Home = (() => {
     if (!all.length) {
       h += `<div class="h-empty">${mavIcon("outlet", 72)}<div><b>No devices yet</b>
         <p>Add a simulated outlet to try dashboards, energy and automations right away, add a real Tuya device with its local key, or scan your Wi-Fi to find devices.</p>
-        <div class="h-empty-btns"><button class="btn primary" id="add-demo">Add a Simulated Outlet</button><button class="btn" data-act="h:add">Add Device…</button><button class="btn" data-act="h:scan">Scan the Network…</button></div></div></div>`;
+        <div class="h-empty-btns"><button class="btn primary" id="add-demo">Add a Simulated Outlet</button><button class="btn" data-act="h:add">Add Device…</button><button class="btn" data-act="h:scan">Scan the Network…</button><button class="btn" data-act="h:vendor:vta-plus">Import from VTA+…</button></div></div></div>`;
     } else if (!list.length) {
       h += `<p class="muted">No devices in this room yet.</p>`;
     } else {
@@ -413,7 +414,7 @@ const Home = (() => {
               <label class="field"><span>Protocol</span><select class="input" id="ad-ver">${["3.3", "3.4", "3.5"].map((v) => `<option ${v === (prefill.version || "3.3") ? "selected" : ""}>${v}</option>`).join("")}</select></label>
               <label class="field wide"><span>Device ID</span><input class="input" id="ad-rid" value="${esc(prefill.id || "")}" placeholder="bf1234567890abcdef" spellcheck="false"></label>
               <label class="field wide"><span>Local key (16 characters)</span><input class="input" id="ad-key" type="password" autocomplete="off" spellcheck="false" placeholder="from the vendor app's device list"></label>`;
-            $("#ad-help", dl).textContent = "Scan the Network finds the IP, ID and protocol. The local key is in the vendor app's device list: the Lab's capture of its start-up screen shows it, or any Tuya key extractor. It stays on the hub.";
+            $("#ad-help", dl).textContent = "Scan the Network finds the IP, ID and protocol. The local key comes from the vendor's cloud: Import from VTA+ brings in every device with its key. It stays on the hub.";
           } else {
             $("#ad-conn", dl).innerHTML = "";
             $("#ad-help", dl).textContent = "This device type has no connection settings yet.";
@@ -467,6 +468,93 @@ const Home = (() => {
             addDeviceSheet({ ip: f.ip, id: f.gwId, version: ["3.3", "3.4", "3.5"].includes(f.version) ? f.version : "3.3", plugin: "tuya-outlet-metering" });
           }));
         }).catch((e) => { $("#sc-bar", dl).hidden = true; $("#sc-res", dl).innerHTML = `<p class="t-err">${esc(cap(e.message))}</p>`; });
+      });
+  }
+
+  // ---------------- vendor accounts ----------------
+  // Sign in to a vendor cloud (as its app does) and bring in the account's
+  // devices with their local keys. The password is used once, never saved.
+  async function vendorSheet(id) {
+    let vs;
+    try { vs = await dapi("/vendors"); } catch (e) { return showMessage("This needs the KorIoT app on your PC.", e.message); }
+    const v = vs.find((x) => x.id === id);
+    if (!v) return;
+    const rooms = (H.st && H.st.rooms) || [];
+    let list = null;
+    localDialog(hsheet("cloud", `${v.name} Account`, `<div id="vs-body"></div>`,
+      `<span class="left muted" id="vs-note"></span><span id="vs-btns"></span><button class="btn" id="vs-close">Close</button>`, true),
+      (dl, close) => {
+        $("#vs-close", dl).onclick = close;
+        const body = $("#vs-body", dl), btns = $("#vs-btns", dl), note = $("#vs-note", dl);
+        const busy = (on, text) => { note.textContent = text || ""; $$("button", dl).forEach((b) => { if (b.id !== "vs-close") b.disabled = on; }); };
+        const err = (e) => { busy(false); const p = $("#vs-err", dl); if (p) p.textContent = cap(e.message); else note.textContent = cap(e.message); };
+
+        const keysStep = () => {
+          btns.innerHTML = `<button class="btn primary" id="vs-read" ${v.can_read ? "" : "disabled"}>Read Keys from ${esc(v.name)}</button>`;
+          body.innerHTML = `<p>KorIoT signs in to ${esc(v.name)}'s cloud the same way the ${esc(v.name)} app does. To do that it needs the app's own keys, read once from the app in the Lab's emulator. They stay on this PC.</p>
+            <ol class="steps-list"><li>In the Lab, start the emulator ${v.can_read ? `<span class="val s-done">${icon("check", "status-ic")}running</span>` : ""}.</li>
+            <li>Open ${esc(v.name)} there. It doesn't matter whether you're signed in.</li><li>Click <b>Read Keys from ${esc(v.name)}</b>. It takes about 15 seconds.</li></ol>
+            <p class="t-err" id="vs-err"></p>`;
+          $("#vs-read", dl).onclick = () => {
+            busy(true, `Reading ${v.name}'s keys with Frida…`);
+            dapi(`/vendors/${id}/keys`, {}).then(() => { v.ready = true; busy(false); signInStep(); }).catch(err);
+          };
+          if (!v.can_read) note.textContent = "Start the Lab's emulator first.";
+        };
+
+        const signInStep = () => {
+          btns.innerHTML = `<button class="btn primary" id="vs-go">Sign In</button>`;
+          body.innerHTML = `<p>Sign in with the account you use in the ${esc(v.name)} app. KorIoT lists your devices with their local keys, so the hub can control them directly on your Wi-Fi. Your password is only used for this sign-in and isn't saved.</p>
+            <div class="form-grid">
+              <label class="field wide"><span>Email</span><input class="input" id="vs-email" type="email" value="${esc(v.email || "")}" autocomplete="username" spellcheck="false"></label>
+              <label class="field"><span>Password</span><input class="input" id="vs-pw" type="password" autocomplete="current-password"></label>
+              <label class="field"><span>Country code</span><input class="input" id="vs-cc" value="${esc(v.country || "57")}" inputmode="numeric" placeholder="57"></label>
+            </div><p class="t-err" id="vs-err"></p>`;
+          const go = () => {
+            busy(true, `Signing in to ${v.name}…`);
+            const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return ""; } })();
+            dapi(`/vendors/${id}/signin`, { email: $("#vs-email", dl).value, password: $("#vs-pw", dl).value, country: $("#vs-cc", dl).value, tz })
+              .then((devs) => { v.signed_in = true; v.email = $("#vs-email", dl).value.trim(); list = devs; busy(false); listStep(); })
+              .catch(err);
+          };
+          $("#vs-go", dl).onclick = go;
+          $("#vs-pw", dl).onkeydown = (e) => { if (e.key === "Enter") go(); };
+          ($("#vs-email", dl).value ? $("#vs-pw", dl) : $("#vs-email", dl)).focus();
+        };
+
+        const listStep = () => {
+          btns.innerHTML = `<button class="btn" id="vs-out">Sign Out</button><button class="btn" id="vs-again">Refresh</button>`;
+          note.textContent = `${v.email ? v.email + " · " : ""}${plural(list.length, "device")}`;
+          body.innerHTML = list.length ? `<p>Add your devices to Home. The hub finds each one's address on your Wi-Fi by itself. If a key changes (for example after re-pairing in ${esc(v.name)}), come back and click <b>Update Key</b>.</p>
+            <table class="list"><thead><tr><th>Name</th><th>Type</th><th style="width:130px">Room</th><th style="width:140px"></th></tr></thead><tbody>
+            ${list.map((d, i) => `<tr><td><b>${esc(d.name || d.remote_id)}</b><br><span class="muted">${esc(d.home || "")}${d.online === false ? " · offline in the cloud" : ""}</span></td>
+              <td>${d.gateway ? `<span class="muted">behind a gateway (Bluetooth/Zigbee): not supported yet</span>` : d.plugin ? esc(d.plugin_name) : `<select class="input" data-type="${i}"><option value="">Choose…</option>${(pluginsCache || []).filter((p) => p.driver === "tuya-local").map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select>`}</td>
+              <td>${d.in_home || d.gateway ? "" : `<select class="input" data-room="${i}"><option value="">No room</option>${rooms.map((r) => `<option>${esc(r)}</option>`).join("")}</select>`}</td>
+              <td>${d.gateway ? "" : d.in_home ? (d.key_changed ? `<button class="btn" data-add="${i}">Update Key</button>` : `<span class="val s-done">${icon("check", "status-ic")}In Home</span>`)
+                : `<button class="btn primary" data-add="${i}">Add to Home</button>`}</td></tr>`).join("")}</tbody></table>`
+            : `<p class="muted">This account has no devices.</p>`;
+          $$("[data-add]", dl).forEach((b) => (b.onclick = () => {
+            const i = +b.dataset.add, d = list[i];
+            const plugin = d.plugin || ($(`[data-type="${i}"]`, dl) || {}).value || "";
+            if (!d.in_home && !plugin) { note.textContent = `Choose what kind of device ${d.name} is first.`; return; }
+            const room = $(`[data-room="${i}"]`, dl);
+            b.disabled = true;
+            act(async () => {
+              const update = !!d.in_home;
+              const r = await dapi(`/vendors/${id}/add`, { remote_id: d.remote_id, name: d.name, room: room ? room.value : "", plugin });
+              d.in_home = r.id; d.key_changed = false;
+              setStatus(update ? `Updated ${d.name}'s key` : `Added ${d.name}: the hub is looking for it on your Wi-Fi`);
+              reload(); listStep();
+            }, "The device could not be added.").finally(() => { b.disabled = false; });
+          }));
+          $("#vs-again", dl).onclick = () => { busy(true, "Listing devices…"); dapi(`/vendors/${id}/devices`).then((d) => { list = d; busy(false); listStep(); }).catch((e) => { busy(false); if (/sign in/i.test(e.message)) { v.signed_in = false; signInStep(); } err(e); }); };
+          $("#vs-out", dl).onclick = () => dapi(`/vendors/${id}/signout`, {}).then(() => { v.signed_in = false; list = null; note.textContent = ""; signInStep(); });
+        };
+
+        plugins().catch(() => {});
+        if (!v.ready) keysStep();
+        else if (v.signed_in) { busy(true, "Listing devices…"); dapi(`/vendors/${id}/devices`).then((d) => { list = d; busy(false); listStep(); }).catch((e) => { busy(false); signInStep(); err(e); }); }
+        else signInStep();
       });
   }
 
