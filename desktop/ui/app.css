@@ -367,3 +367,24 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 .rz [data-rz="br"] { right: 0; bottom: 0; width: 12px; height: 12px; cursor: nwse-resize; }
 .rz [data-rz="tr"] { right: 0; top: 0; width: 10px; height: 10px; cursor: nesw-resize; }
 .rz [data-rz="bl"] { left: 0; bottom: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+
+/* capture source + guidance */
+.src-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.field-l { font-size: 12px; color: var(--ink-2); }
+.seg-ctl.big button { height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 14px 0 10px; color: #222; }
+.seg-ctl.big button span { display: grid; text-align: left; line-height: 1.15; }
+.seg-ctl.big button b { font-size: 12px; font-weight: bold; }
+.seg-ctl.big button small { font-size: 10.5px; color: #555; }
+.seg-ctl.big button.on { background: linear-gradient(#5f9ef2, #2d6fd6); border-color: #2a62bd; color: #fff; text-shadow: 0 1px 1px rgba(0,0,0,.25); }
+.seg-ctl.big button.on small { color: #e8f1ff; }
+.phone-row { display: flex; align-items: center; gap: 12px; justify-content: space-between; max-width: 860px; margin-bottom: 12px; padding: 7px 10px; }
+.ph-line { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.how { display: grid; grid-template-columns: 52px minmax(0,1fr); gap: 12px; max-width: 860px; margin: 0 0 16px; padding: 12px 14px; background: linear-gradient(#f8fbff, #eef4fb); border: 1px solid #c3d4ea; border-radius: 6px; }
+.how > div > b { font-size: 13px; }
+.how p { margin: 3px 0 6px; font-size: 12px; color: var(--ink-2); }
+.how ol { margin: 0; padding-left: 20px; font-size: 12px; line-height: 1.55; }
+.how li { margin: 2px 0; }
+.how code { font: 11.5px var(--mono); background: #fff; border: 1px solid #dce3ec; padding: 0 3px; border-radius: 3px; }
+.notice.pulling { align-items: center; background: linear-gradient(#f3f8ff, #e3eefc); border-color: #a9c4ea; }
+.aqua-progress.wide { width: 260px; margin-top: 6px; }
+.sheet .body.guide { font-size: 12.5px; line-height: 1.6; }

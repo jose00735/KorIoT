@@ -49,14 +49,14 @@ func (e *Engine) recipe() []*Stage {
 			run:     stageApp, check: func(e *Engine) bool {
 				return avdReady(e) && e.Settings().Package != "" && e.flag("app:"+e.Settings().Package) == systemImage
 			}},
+		{ID: "phone", Title: "Phone", Group: "device", Optional: true,
+			Summary: "Guides you through Developer options, USB debugging and the Bluetooth HCI snoop log on your real phone, checking each step. Needed for Bluetooth captures.",
+			run:     stagePhone, check: func(e *Engine) bool { return e.flag("phone") != "" }},
 		{ID: "jadx", Title: "Decompiler", Group: "device", Optional: true,
 			Summary: "Downloads jadx so you can read the vendor app's code and find what to hook.",
 			run:     stageJadx, check: func(e *Engine) bool { return jadxBin(e) != "" }},
-		{ID: "bt", Title: "Bluetooth", Group: "device", Optional: true,
-			Summary: "Bridges a USB Bluetooth dongle into the emulator with Google Bumble (WinUSB via Zadig).",
-			run:     stageBluetooth, check: func(e *Engine) bool { return e.Settings().Bluetooth && e.flag("bt") == "ok" }},
 		{ID: "capture", Title: "Capture", Group: "capture",
-			Summary: "Records everything the app sends while you tag each action.",
+			Summary: "Records what the vendor app sends while you tag each action: Wi-Fi and cloud traffic from the emulator, Bluetooth from your phone's log, or both.",
 			run:     func(c *Ctx) error { return errors.New("start captures from the Capture tab") }},
 		{ID: "report", Title: "Report", Group: "capture",
 			Summary: "Builds capture-report.md: redacted, grouped by action, with the differentials a plugin is written from.",

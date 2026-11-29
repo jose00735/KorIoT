@@ -1,6 +1,7 @@
 package labapp
 
 import (
+	"archive/zip"
 	"context"
 	"os"
 	"path/filepath"
@@ -102,5 +103,29 @@ func TestNeedsARM(t *testing.T) {
 	}
 	if needsARM([]string{"base.apk"}) {
 		t.Error("a single base.apk is not known to be ARM-only")
+	}
+}
+
+func TestExtractSnoopLogs(t *testing.T) {
+	dir := t.TempDir()
+	zp := filepath.Join(dir, "bugreport.zip")
+	f, _ := os.Create(zp)
+	zw := zip.NewWriter(f)
+	for name, body := range map[string]string{
+		"FS/data/misc/bluetooth/logs/btsnoop_hci.log":      "btsnoop\x00" + strings.Repeat("x", 64),
+		"FS/data/misc/bluetooth/logs/btsnoop_hci.log.last": "btsnoop\x00" + strings.Repeat("y", 32),
+		"bugreport-main.txt":                               "lots of private data",
+	} {
+		w, _ := zw.Create(name)
+		w.Write([]byte(body))
+	}
+	zw.Close()
+	f.Close()
+	logs, err := extractSnoopLogs(zp, dir)
+	if err != nil || len(logs) != 2 {
+		t.Fatalf("logs=%v err=%v", logs, err)
+	}
+	if data, _ := os.ReadFile(logs[0]); !strings.HasPrefix(string(data), "btsnoop") || len(data) != 72 {
+		t.Fatalf("largest log first, got %d bytes", len(data))
 	}
 }

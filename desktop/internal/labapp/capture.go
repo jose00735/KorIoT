@@ -29,29 +29,38 @@ type TagRec struct {
 
 // Capture is a running capture session.
 type Capture struct {
-	e       *Engine
-	mu      sync.Mutex
-	Name    string
-	Dir     string
-	Package string
-	Started time.Time
-	Frida   bool
-	history []TagRec
-	current *TagRec
-	active  bool
+	e        *Engine
+	mu       sync.Mutex
+	Name     string
+	Dir      string
+	Package  string
+	Started  time.Time
+	Frida    bool
+	Source   string // emulator, phone, both
+	Phone    string // phone adb serial (phone/both)
+	offsets  []float64
+	pulling  bool
+	phoneLog string
+	history  []TagRec
+	current  *TagRec
+	active   bool
 }
 
 // CaptureState is what the UI shows.
 type CaptureState struct {
-	Name    string         `json:"name"`
-	Dir     string         `json:"dir"`
-	Package string         `json:"package"`
-	Started string         `json:"started"`
-	Active  bool           `json:"active"`
-	Frida   bool           `json:"frida"`
-	Current *TagRec        `json:"current"`
-	History []TagRec       `json:"history"`
-	Counts  map[string]int `json:"counts"`
+	Name     string         `json:"name"`
+	Dir      string         `json:"dir"`
+	Package  string         `json:"package"`
+	Started  string         `json:"started"`
+	Active   bool           `json:"active"`
+	Frida    bool           `json:"frida"`
+	Source   string         `json:"source"`
+	Phone    string         `json:"phone,omitempty"`
+	Pulling  bool           `json:"pulling"`
+	PhoneLog string         `json:"phone_log,omitempty"`
+	Current  *TagRec        `json:"current"`
+	History  []TagRec       `json:"history"`
+	Counts   map[string]int `json:"counts"`
 }
 
 func (c *Capture) State() CaptureState {
@@ -60,7 +69,8 @@ func (c *Capture) State() CaptureState {
 	h := make([]TagRec, len(c.history))
 	copy(h, c.history)
 	return CaptureState{Name: c.Name, Dir: c.Dir, Package: c.Package, Started: c.Started.Format(time.RFC3339),
-		Active: c.active, Frida: c.Frida, Current: c.current, History: h, Counts: c.counts()}
+		Active: c.active, Frida: c.Frida, Source: c.Source, Phone: c.Phone, Pulling: c.pulling, PhoneLog: c.phoneLog,
+		Current: c.current, History: h, Counts: c.counts()}
 }
 
 // counts reports how many records each stream has written so far.
@@ -91,8 +101,15 @@ func nowTS() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 
 var safeName = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
 
-// StartCapture begins recording: mitmproxy (WireGuard or proxy), Frida, Bluetooth log.
-func (e *Engine) StartCapture(name, pkg string, frida bool) (*CaptureState, error) {
+// StartCapture begins recording. source is where the actions happen:
+//   - emulator: mitmproxy (WireGuard or proxy) and Frida record the vendor app in the emulator
+//   - phone:    the phone's Bluetooth HCI snoop log records Bluetooth; it is pulled at stop
+//   - both:     both at once (e.g. pair on the phone while the emulator, same account, sees the cloud side)
+func (e *Engine) StartCapture(name, pkg, source string, frida bool) (*CaptureState, error) {
+	if source != "phone" && source != "both" {
+		source = "emulator"
+	}
+	useEmu, usePhone := source != "phone", source != "emulator"
 	e.mu.Lock()
 	if e.capture != nil && e.capture.active {
 		e.mu.Unlock()
@@ -103,8 +120,23 @@ func (e *Engine) StartCapture(name, pkg string, frida bool) (*CaptureState, erro
 		return nil, errors.New("the Python tools are not installed: run the setup first")
 	}
 	vm := e.VM()
-	if vm.State != "on" {
+	if useEmu && vm.State != "on" {
 		return nil, errors.New("power on the emulator first")
+	}
+	var phone string
+	if usePhone {
+		info := e.Phone()
+		switch {
+		case !info.Connected && info.Pending:
+			return nil, errors.New("the phone is connected but has not allowed USB debugging yet: accept the prompt on the phone")
+		case !info.Connected:
+			return nil, errors.New("no phone connected: plug it in (USB debugging on), or run the “Phone” stage")
+		case info.Snoop == "disabled":
+			return nil, errors.New("the phone's Bluetooth HCI snoop log is off: run the “Phone” stage")
+		case info.Snoop == "filtered":
+			return nil, errors.New("the phone's Bluetooth HCI snoop log is set to Filtered: set it to Enabled (run the “Phone” stage)")
+		}
+		phone = info.Serial
 	}
 	if pkg == "" {
 		pkg = e.Settings().Package
@@ -117,7 +149,16 @@ func (e *Engine) StartCapture(name, pkg string, frida bool) (*CaptureState, erro
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	c := &Capture{e: e, Name: filepath.Base(dir), Dir: dir, Package: pkg, Started: time.Now(), Frida: frida && pkg != "", active: true}
+	c := &Capture{e: e, Name: filepath.Base(dir), Dir: dir, Package: pkg, Started: time.Now(), Frida: useEmu && frida && pkg != "",
+		Source: source, Phone: phone, active: true}
+	if usePhone {
+		if off, err := e.phoneClockOffset(phone); err == nil {
+			c.offsets = append(c.offsets, off)
+			e.Log("capture", "info", fmt.Sprintf("phone clock offset %.3fs", off))
+		} else {
+			e.Log("capture", "warn", "could not read the phone clock: "+err.Error())
+		}
+	}
 	if data, err := os.ReadFile(filepath.Join(dir, "tags.jsonl")); err == nil {
 		for _, l := range lines(string(data)) {
 			var r TagRec
@@ -127,14 +168,19 @@ func (e *Engine) StartCapture(name, pkg string, frida bool) (*CaptureState, erro
 		}
 	}
 	mode := e.Settings().ProxyMode
+	if !useEmu {
+		mode = "none"
+	}
 	args := []string{"-s", e.script("mitm/koriot_recorder.py"), "--set", "koriot_session=" + dir}
 	if mode == "wireguard" {
 		args = append([]string{"--mode", "wireguard@51820"}, args...)
 	} else {
 		args = append([]string{"--mode", "regular", "--listen-port", "8080"}, args...)
 	}
-	if _, err := e.StartProc("mitmproxy", "capture", nil, e.paths.VenvBin("mitmdump"), args...); err != nil {
-		return nil, err
+	if useEmu {
+		if _, err := e.StartProc("mitmproxy", "capture", nil, e.paths.VenvBin("mitmdump"), args...); err != nil {
+			return nil, err
+		}
 	}
 	if mode == "wireguard" {
 		ctx := &Ctx{e: e, stage: "capture", ctx: context.Background()}
@@ -159,7 +205,10 @@ func (e *Engine) StartCapture(name, pkg string, frida bool) (*CaptureState, erro
 	e.capture = c
 	e.mu.Unlock()
 	e.setStage("capture", func(st *StageState) { st.Status, st.Label, st.Error = StRunning, c.Name, "" })
-	e.Log("capture", "ok", "capture "+c.Name+" started → "+dir)
+	e.Log("capture", "ok", fmt.Sprintf("capture %s started (%s) → %s", c.Name, source, dir))
+	if usePhone {
+		e.Log("capture", "info", "do the Bluetooth actions in the vendor app on your phone; keep it connected")
+	}
 	if mode == "wireguard" {
 		e.Log("capture", "info", "switch the koriot tunnel ON in the emulator's WireGuard app now")
 	}
@@ -214,16 +263,72 @@ func (e *Engine) StopCapture() (*CaptureState, error) {
 		c.current = nil
 	}
 	c.active = false
+	usePhone := c.Source != "emulator"
+	if usePhone {
+		c.pulling = true
+	}
 	c.mu.Unlock()
 	e.StopProc("frida")
 	e.StopProc("mitmproxy")
-	e.setStage("capture", func(st *StageState) {
-		st.Status, st.Label, st.Finished = StDone, c.Name, time.Now().Format(time.RFC3339)
-	})
-	e.Log("capture", "ok", "capture stopped. Switch the WireGuard tunnel OFF in the emulator (it points at mitmproxy).")
+	if c.Source != "phone" {
+		e.Log("capture", "ok", "capture stopped. Switch the WireGuard tunnel OFF in the emulator (it points at mitmproxy).")
+	}
+	if !usePhone {
+		e.setStage("capture", func(st *StageState) {
+			st.Status, st.Label, st.Finished = StDone, c.Name, time.Now().Format(time.RFC3339)
+		})
+	} else {
+		go e.finishPhoneCapture(c)
+	}
 	st := c.State()
 	e.bus.Publish(Event{T: "capture", Data: st})
 	return &st, nil
+}
+
+// finishPhoneCapture pulls and parses the phone's Bluetooth log after a capture.
+func (e *Engine) finishPhoneCapture(c *Capture) {
+	if off, err := e.phoneClockOffset(c.Phone); err == nil {
+		c.offsets = append(c.offsets, off)
+	}
+	offset := 0.0
+	for _, o := range c.offsets {
+		offset += o / float64(len(c.offsets))
+	}
+	result := ""
+	e.runOne(context.Background(), &Stage{ID: "capture", Title: "Phone Bluetooth log", run: func(ctx *Ctx) error {
+		n, err := ctx.pullPhoneLog(c.Dir, c.Phone, offset)
+		if err != nil {
+			result = "failed: " + err.Error()
+			return err
+		}
+		result = fmt.Sprintf("%d Bluetooth events", n)
+		return nil
+	}})
+	c.mu.Lock()
+	c.pulling = false
+	c.phoneLog = result
+	c.mu.Unlock()
+	e.setStage("capture", func(st *StageState) { st.Label = c.Name })
+	e.bus.Publish(Event{T: "capture", Data: c.State()})
+}
+
+// RetryPhoneLog pulls the phone log again for the last capture.
+func (e *Engine) RetryPhoneLog() error {
+	e.mu.Lock()
+	c := e.capture
+	e.mu.Unlock()
+	if c == nil || c.active || c.Source == "emulator" {
+		return errors.New("no stopped phone capture to pull")
+	}
+	c.mu.Lock()
+	if c.pulling {
+		c.mu.Unlock()
+		return errors.New("already pulling the phone log")
+	}
+	c.pulling = true
+	c.mu.Unlock()
+	go e.finishPhoneCapture(c)
+	return nil
 }
 
 // Session is a capture folder on disk.
@@ -300,7 +405,7 @@ func (e *Engine) BuildReport(name string) error {
 
 func (c *Ctx) buildReport(dir string) error {
 	e := c.e
-	if log := e.bridgeLogFor(dir); log != "" {
+	if log := e.bridgeLogFor(dir); log != "" && !exists(filepath.Join(dir, "ble.jsonl")) {
 		c.Info("Bluetooth: parsing %s", filepath.Base(log))
 		if _, err := c.Exec(RunOpts{Timeout: 5 * time.Minute}, e.paths.VenvPython(), e.script("ble/btsnoop.py"), log, "--session", dir); err != nil {
 			c.Warn("Bluetooth log could not be parsed: %v", err)

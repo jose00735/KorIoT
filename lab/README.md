@@ -58,7 +58,9 @@ python lab/frida/run_frida.py --package com.smart.vta --session lab/captures/202
    python lab/tools/build_report.py lab/captures/2026-11-28-vta-bulb --app com.smart.vta
    ```
 
-### Bluetooth devices (Samsung speaker, BLE bulbs)
+### Bluetooth devices (Samsung speaker, BLE bulbs, Bluetooth pairing)
+
+In the KorIoT Lab app: run **Set Up Phone…** once, then choose **Phone** (or **Both**, for pairing) as the capture source. The steps below are the manual route.
 
 #### Option A: Bluetooth inside the emulator, using a PC radio
 

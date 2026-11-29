@@ -75,6 +75,15 @@ const MAV_ICONS = {
     <circle cx="32" cy="38" r="4" fill="#1f6fd6"/>
     <path d="M24 30a11 11 0 0 1 16 0M19 25a18 18 0 0 1 26 0" fill="none" stroke="#1f6fd6" stroke-width="3.4" stroke-linecap="round"/>
     <path d="M10 28a22 22 0 0 1 44 0C42 24 22 24 10 28z" fill="url(#mg-shine)" opacity=".7"/></g>`,
+  // the real phone: silver body, lit screen with radio waves
+  phone: `<g filter="url(#mf-drop)"><rect x="15" y="4" width="30" height="56" rx="6" fill="url(#mg-alu)"/>
+    <rect x="15.5" y="4.5" width="29" height="55" rx="5.5" fill="none" stroke="#8c8f94"/>
+    <rect x="18" y="10" width="24" height="42" rx="1.5" fill="url(#mg-glass)"/>
+    <circle cx="30" cy="38" r="3.2" fill="#4fb3ff"/>
+    <path d="M24 33a8.5 8.5 0 0 1 12 0M20.5 29a13.5 13.5 0 0 1 19 0" fill="none" stroke="#4fb3ff" stroke-width="2.6" stroke-linecap="round"/>
+    <rect x="25" y="55" width="10" height="1.8" rx=".9" fill="#7d8087"/>
+    <path d="M47 18a10 10 0 0 1 0 14M51 14a16 16 0 0 1 0 22" fill="none" stroke="#1f6fd6" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M18 10h24v12C34 19 25 15 18 14z" fill="url(#mg-shine)" opacity=".35"/></g>`,
   capture: `<g filter="url(#mf-drop)"><circle cx="32" cy="32" r="25" fill="url(#mg-alu)"/><circle cx="32" cy="32" r="24.5" fill="none" stroke="#8c8f94"/>
     <circle cx="32" cy="32" r="15" fill="url(#mg-rec)"/><ellipse cx="29" cy="25" rx="8" ry="4.5" fill="#fff" opacity=".45"/></g>`,
   report: `<g filter="url(#mf-drop)"><rect x="12" y="9" width="40" height="49" rx="3" fill="#a8743b"/>

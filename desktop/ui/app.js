@@ -26,12 +26,12 @@ const STATUS_TEXT = { pending: "Not started", done: "Done", running: "Running…
 const STATUS_ICON = { done: "check", running: "gear", waiting: "alert", failed: "x" };
 const NAMED_STREAMS = { vm: "VM", capture: "Capture", shell: "Shell", report: "Report" };
 const STAGE_ICON = { host: "host", java: "java", sdk: "sdk", avd: "avd", python: "python", root: "root", frida: "frida",
-  app: "vendor", jadx: "jadx", bt: "bt", capture: "capture", report: "report" };
+  app: "vendor", phone: "phone", jadx: "jadx", bt: "bt", capture: "capture", report: "report" };
 
 const S = {
   snap: null, tab: "vm", tree: "vm", closedHeads: {}, selStage: null, filter: "all", follow: true,
   sessions: [], reportSession: null, reportMd: "", kind: "account", device: "", capName: "vta-account",
-  capFrida: true, dialogs: [], termOpen: false,
+  capFrida: true, dialogs: [], termOpen: false, source: "emulator", phone: null,
 };
 
 async function api(path, body, method) {
@@ -61,6 +61,7 @@ async function boot() {
   S.sessions = (await api("/api/sessions").catch(() => [])) || [];
   renderAll();
   selectTab(S.tab);
+  refreshPhone();
   scrollTerm(true);
   connect();
   layout();
@@ -109,6 +110,7 @@ function stageTitle(id) { const st = stageById(id); return st ? st.title : (NAME
 
 async function tick() {
   if (S.tab === "vm" && vm().state === "on") refreshScreen();
+  if ((S.tab === "capture" && S.source !== "emulator") || S.tab === "vm") refreshPhone();
   if (S.snap.capture && S.snap.capture.active && S.tab === "capture") {
     const st = await api("/api/state").catch(() => null);
     if (st) { S.snap.capture = st.capture; renderCaptureCounters(); }
@@ -217,6 +219,9 @@ function renderTree() {
   const node = (key, label, ic, extra = "") => `<li><button class="node ${S.tree === key ? "sel" : ""}" data-node="${esc(key)}">${icon(ic)}<span class="name">${esc(label)}</span>${extra}</button></li>`;
   let h = head("dev", "Devices");
   if (!S.closedHeads.dev && show("koriot-lab")) h += node("vm", "koriot-lab", "vm", `<span class="state-dot ${vm().state}" title="${vm().state}"></span>`);
+  const ph = S.phone;
+  const phName = ph && ph.connected ? (ph.model || "Phone") : "Phone";
+  if (!S.closedHeads.dev && show(phName)) h += node("phone", phName, "phone", `<span class="state-dot ${ph && ph.connected ? (ph.snoop === "full" || ph.snoop === "unknown" ? "on" : "booting") : ""}" title="${ph && ph.connected ? "connected" : "not connected"}"></span>`);
   h += head("cap", "Captures");
   if (!S.closedHeads.cap) {
     if (!S.sessions.length) h += `<li><span class="node" style="color:#8592a0;font-size:12px">No captures yet</span></li>`;
@@ -237,6 +242,7 @@ $("#tree").addEventListener("click", (ev) => {
   if (k === "capfolder") return act(() => api("/api/open", { what: "captures" }));
   S.tree = k;
   if (k === "vm") selectTab("vm");
+  else if (k === "phone") { S.source = S.source === "emulator" ? "phone" : S.source; selectTab("capture"); refreshPhone(); }
   else if (k.startsWith("s:")) { S.reportSession = k.slice(2); S.reportMd = ""; selectTab("report"); loadReport(); }
   renderTree();
 });
@@ -264,11 +270,12 @@ function renderHome() {
   const steps = S.snap.stages.filter((s) => s.group !== "capture");
   $("#page-home").innerHTML = `
     <div class="welcome-head">${mavIcon("app", 96)}<div><h1>Welcome to KorIoT Lab</h1>
-      <p>Runs a vendor IoT app (VTA+, eWeLink, Dairu…) inside a rooted Android emulator, records everything it sends, and turns each action you tag into a report a KorIoT plugin is written from. Everything is downloaded into the lab folder; nothing is installed system-wide.</p></div></div>
+      <p>Learns how your IoT devices are controlled. The emulator runs the vendor app (VTA+, eWeLink, Dairu…) and records its Wi-Fi and cloud traffic; your real phone records Bluetooth. Every action you tag becomes part of a report a KorIoT plugin is written from. Everything is downloaded into the lab folder; nothing is installed system-wide.</p></div></div>
     <div class="actions group">
       <div class="action">${mavIcon("sdk", 48)}<div><b>Set up the lab</b><span>Downloads Java, the Android SDK and the Python tools, then boots and roots the emulator. Runs only what is missing.</span></div><button class="btn primary" data-act="setup">Set Up Everything</button></div>
       <div class="action">${mavIcon("vendor", 48)}<div><b>Install the vendor app</b><span>Copy VTA+ (or any app) from your phone over USB, or from APK files.</span></div><button class="btn" data-act="run:app">Install…</button></div>
-      <div class="action">${mavIcon("capture", 48)}<div><b>Start a capture</b><span>Click an action, do it in the app, repeat. Then build the report.</span></div><button class="btn" data-act="tab:capture">Capture</button></div>
+      <div class="action">${mavIcon("phone", 48)}<div><b>Set up your phone for Bluetooth</b><span>A guided, checked walk-through: Developer options, USB debugging and the Bluetooth log. Needed for Bluetooth devices and for pairing.</span></div><button class="btn" data-act="run:phone">Set Up Phone…</button></div>
+      <div class="action">${mavIcon("capture", 48)}<div><b>Start a capture</b><span>Wi-Fi and cloud from the emulator, Bluetooth from your phone, or both. Click an action, do it, repeat. Then build the report.</span></div><button class="btn" data-act="tab:capture">Capture</button></div>
     </div>
     <div class="group-title">Recipe</div>
     <table class="list"><thead><tr><th style="width:36px"></th><th>Stage</th><th style="width:130px">Status</th></tr></thead><tbody>
@@ -297,7 +304,7 @@ function renderVM() {
     ["Frida server", statusVal("frida", fl.frida ? "frida " + fl.frida : "Installed", "Not installed")],
     ["Network capture", esc(set.proxy_mode === "regular" ? "HTTP proxy (127.0.0.1:8080)" : "WireGuard tunnel (all traffic)")],
     ["Vendor app", set.package ? `<code>${esc(set.package)}</code>` : '<span class="muted">None yet</span>'],
-    ["Bluetooth", set.bluetooth ? esc("Bumble bridge · " + set.usb) : '<span class="muted">Off</span>'],
+    ["Phone (Bluetooth)", S.phone && S.phone.connected ? `${esc(`${S.phone.maker} ${S.phone.model}`.trim())}${S.phone.snoop === "full" ? ` · ${icon("check", "status-ic s-done")}Bluetooth log on` : S.phone.snoop === "unknown" ? "" : ` · <span class="s-waiting">Bluetooth log ${esc(S.phone.snoop)}</span>`}` : `<span class="muted">${S.phone && S.phone.pending ? "Waiting for “Allow USB debugging?”" : "Not connected"}</span>`],
   ];
   $("#page-vm").innerHTML = `<div class="vm-wrap">
     <div>
@@ -305,6 +312,7 @@ function renderVM() {
       <div class="vm-buttons">
         ${on ? `<button class="btn" data-act="power-off">${icon("stop")}Power Off</button>` : `<button class="btn primary" data-act="power-on">${icon("play")}Power On</button>`}
         <button class="btn" data-act="run:app">Install Vendor App…</button>
+        <button class="btn" data-act="run:phone">Set Up Phone…</button>
         <button class="btn" data-act="settings">Settings…</button>
         <button class="btn" data-act="jadx">Open in jadx</button>
       </div>
@@ -344,52 +352,124 @@ function refreshScreen() {
 }
 
 // ---------------- capture ----------------
+const SOURCES = {
+  emulator: { label: "Emulator", sub: "Wi-Fi & cloud", icon: "avd" },
+  phone: { label: "Phone", sub: "Bluetooth", icon: "phone" },
+  both: { label: "Both", sub: "pairing", icon: "frida" },
+};
+function howItRuns(src, pkg) {
+  const app = pkg ? `<code>${esc(pkg)}</code>` : "the vendor app";
+  const wg = S.snap.settings.proxy_mode !== "regular";
+  const emu = [
+    `The lab starts mitmproxy${wg ? " (WireGuard mode)" : ""}${S.capFrida ? ` and restarts ${app} in the emulator under Frida` : ""}.`,
+    wg ? "In the emulator, open WireGuard and switch the <b>koriot</b> tunnel on." : "The emulator's traffic already goes through the proxy.",
+    "Click an action below, then do exactly that in the app <b>in the emulator</b>. Wait about 3 seconds before the next one.",
+    `Press Stop${wg ? ", switch the tunnel off" : ""}, then Build Report.`,
+  ];
+  const phone = [
+    "Your phone is already recording every Bluetooth packet (the HCI snoop log you enabled).",
+    "Click an action below, then do exactly that in the vendor app <b>on your phone</b>. Wait about 3 seconds before the next one.",
+    "Press Stop. The lab asks the phone for a bug report, keeps only its Bluetooth log, lines up the phone's clock with this PC, and deletes the rest of the bug report (1 to 3 minutes; keep the phone connected and unlocked).",
+    "Build Report: Bluetooth writes and notifications appear per action, next to anything else you recorded.",
+  ];
+  const both = [
+    "Log in to the same account in the emulator and on your phone.",
+    `The emulator records the cloud side${wg ? " (switch the <b>koriot</b> tunnel on in its WireGuard app)" : ""}; your phone records Bluetooth.`,
+    "Click an action below, then do it where it happens: pairing and Bluetooth control <b>on the phone</b>, everything else <b>in the emulator</b>. The emulator's app sees the new device, its keys and its state over the cloud.",
+    "Press Stop: the phone's Bluetooth log is pulled (1 to 3 minutes), then Build Report merges both.",
+  ];
+  const steps = { emulator: emu, phone, both }[src];
+  const intro = {
+    emulator: "Records the app's Wi-Fi, cloud and local-network traffic, and its decrypted crypto calls.",
+    phone: "Records the Bluetooth traffic between the vendor app on your phone and the device: pairing, speakers, Bluetooth-only gadgets.",
+    both: "Use this to pair a new device: the Bluetooth setup happens on the phone, the cloud side shows up in the emulator.",
+  }[src];
+  return `<div class="how"><div class="how-ic">${mavIcon(SOURCES[src].icon, 48)}</div><div><b>How this capture runs</b><p>${intro}</p><ol>${steps.map((x) => `<li>${x}</li>`).join("")}</ol></div></div>`;
+}
+
+function phoneLine() {
+  const ph = S.phone;
+  if (!ph) return `<span class="muted">Checking for a phone…</span>`;
+  if (!ph.connected) return ph.pending
+    ? `${icon("alert", "status-ic s-waiting")}Phone connected, waiting for “Allow USB debugging?” on the phone`
+    : `${icon("alert", "status-ic s-waiting")}No phone connected${ph.set_up ? " (plug it in with USB debugging on)" : ""}`;
+  const snoop = { full: [true, "Bluetooth log on"], unknown: [true, "Bluetooth log (cannot be checked on this phone)"], filtered: [false, "Bluetooth log is Filtered: set it to Enabled"], disabled: [false, "Bluetooth log is off"] }[ph.snoop] || [false, ph.snoop];
+  return `${icon(snoop[0] ? "check" : "alert", "status-ic " + (snoop[0] ? "s-done" : "s-waiting"))}${esc(`${ph.maker} ${ph.model}`.trim())} · Android ${esc(ph.android)} · ${snoop[1]}`;
+}
+
 function renderCapture() {
   const s = S.snap, c = s.capture, set = s.settings, vmOn = vm().state === "on";
   const active = c && c.active;
+  const src = active ? c.source || "emulator" : S.source;
+  const useEmu = src !== "phone", usePhone = src !== "emulator";
+  const phoneOK = S.phone && S.phone.connected && (S.phone.snoop === "full" || S.phone.snoop === "unknown");
   const kinds = Object.keys(CHECKLISTS).map((k) => `<option value="${k}" ${S.kind === k ? "selected" : ""}>${esc(KIND_LABEL[k])}</option>`).join("");
+  const blockers = [];
+  if (!active) {
+    if (c && c.pulling) blockers.push("Wait for the phone's Bluetooth log from the last capture to finish downloading.");
+    if (useEmu && !vmOn) blockers.push("Power on the virtual machine first (the setup must be finished and the vendor app installed).");
+    if (usePhone && !phoneOK) blockers.push("Your phone is not ready for Bluetooth captures yet. Run <b>Set Up Phone…</b> below; it walks you through each step.");
+  }
   let html = `
+    <div class="src-row">
+      <span class="field-l">Where do the actions happen?</span>
+      <div class="seg-ctl big" role="radiogroup" aria-label="Capture source">${Object.entries(SOURCES).map(([k, v]) => `<button role="radio" aria-checked="${src === k}" class="${src === k ? "on" : ""}" data-src="${k}" ${active ? "disabled" : ""}>${mavIcon(v.icon, 20)}<span><b>${v.label}</b><small>${v.sub}</small></span></button>`).join("")}</div>
+    </div>
+    ${usePhone ? `<div class="phone-row group"><span class="ph-line">${phoneLine()}</span><button class="btn" data-act="run:phone">${S.phone && S.phone.set_up ? "Set Up Phone Again…" : "Set Up Phone…"}</button></div>` : ""}
+    ${!active ? howItRuns(src, set.package) : ""}
     <div class="cap-form">
       <label class="field"><span>Session name</span><input class="input" id="cap-name" value="${esc(active ? c.name : S.capName)}" ${active ? "disabled" : ""}></label>
-      <label class="field"><span>App package</span><input class="input" id="cap-pkg" value="${esc(active ? c.package : set.package)}" placeholder="com.smart.vta" ${active ? "disabled" : ""}></label>
+      <label class="field"><span>App package</span><input class="input" id="cap-pkg" value="${esc(active ? c.package : set.package)}" placeholder="com.smart.vta" ${active || !useEmu ? "disabled" : ""}></label>
       <label class="field"><span>Device kind</span><select class="input" id="cap-kind">${kinds}</select></label>
       <label class="field"><span>Device label</span><input class="input" id="cap-dev" value="${esc(S.device)}" placeholder="vta-plug-living"></label>
       ${active ? `<button class="btn danger" id="cap-stop">${icon("stop")}Stop Capture</button>`
-               : `<button class="btn primary" id="cap-start" ${vmOn ? "" : "disabled"}>${icon("record")}Start Capture</button>`}
+               : `<button class="btn primary" id="cap-start" ${blockers.length ? "disabled" : ""}>${icon("record")}Start Capture</button>`}
     </div>
-    ${!active ? `<label class="check" style="margin-top:10px"><input type="checkbox" id="cap-frida" ${S.capFrida ? "checked" : ""}> Restart the app under Frida (TLS unpinning and crypto logging)</label>` : ""}
-    ${!vmOn && !active ? `<div class="notice">${icon("alert")}<span>Power on the virtual machine first. The setup must be finished and the vendor app installed.</span></div>` : ""}
-    ${set.proxy_mode !== "regular" ? `<div class="notice">${icon("alert")}<span>${active ? "Recording. In the emulator, switch the <b>koriot</b> tunnel on in the WireGuard app now, and off after you stop." : "When the capture starts, switch the koriot tunnel on in the emulator's WireGuard app. All app traffic then flows through mitmproxy."}</span></div>` : ""}`;
+    ${!active && useEmu ? `<label class="check" style="margin-top:10px"><input type="checkbox" id="cap-frida" ${S.capFrida ? "checked" : ""}> Restart the app in the emulator under Frida (TLS unpinning and crypto logging)</label>` : ""}
+    ${blockers.map((b) => `<div class="notice">${icon("alert")}<span>${b}</span></div>`).join("")}
+    ${active && useEmu && set.proxy_mode !== "regular" ? `<div class="notice">${icon("alert")}<span>Recording. In the emulator, switch the <b>koriot</b> tunnel on in the WireGuard app now, and off after you stop.</span></div>` : ""}`;
   if (active) {
     const cur = c.current;
+    const where = src === "phone" ? "on your phone" : src === "both" ? "on the phone (Bluetooth) or in the emulator (everything else)" : "in the emulator";
     const done = new Set((c.history || []).filter((h) => h.type === "tag" && h.device === S.device).map((h) => h.action));
     html += `<div class="cap-live"><div>
       <div class="group"><div class="now ${cur ? "" : "idle"}"><span class="rec-dot"></span>
-        ${cur ? `<div><b>${esc(cur.action)}</b><div class="since">${esc(cur.device || "no device label")} · since ${new Date(cur.ts * 1000).toLocaleTimeString("en-GB")}</div></div>`
-              : `<div><b>Idle</b><div class="since">Click an action, then do it in the app</div></div>`}
+        ${cur ? `<div><b>${esc(cur.action)}</b><div class="since">${esc(cur.device || "no device label")} · since ${new Date(cur.ts * 1000).toLocaleTimeString("en-GB")} · do it ${where}</div></div>`
+              : `<div><b>Idle</b><div class="since">Click an action, then do it ${where}</div></div>`}
         <span class="spacer"></span>
         <button class="btn" id="tag-stop" ${cur ? "" : "disabled"}>Stop Action</button>
         <button class="btn" id="tag-mark">${icon("tag")}Mark Moment</button>
       </div></div>
       <div class="tokens" role="group" aria-label="Actions">${CHECKLISTS[S.kind].map((a) => `<button class="token ${cur && cur.action === a ? "on" : ""} ${done.has(a) ? "done" : ""}" data-tag="${esc(a)}">${esc(a)}</button>`).join("")}</div>
       <div class="custom-row"><input class="input" id="tag-custom" placeholder="Another action, e.g. scene ‘Reading’"><button class="btn" id="tag-custom-go">Start Action</button></div>
-      <p class="hint" style="margin-top:12px">One change at a time. Click the action, do it in the app, wait about 3 seconds, then the next one.</p>
+      <p class="hint" style="margin-top:12px">One change at a time. Click the action, do it ${where}, wait about 3 seconds, then the next one.</p>
     </div><div>
       <div class="group counters" id="cap-counters"></div>
       <div class="history"><table class="list"><thead><tr><th>Time</th><th>Action</th></tr></thead><tbody>${(c.history || []).slice().reverse().slice(0, 80).map((h) => `<tr><td>${new Date(h.ts * 1000).toLocaleTimeString("en-GB")}</td><td>${h.type === "tag" ? esc(`${h.device ? h.device + " · " : ""}${h.action}`) : h.type === "stop" ? '<span class="muted">idle</span>' : "mark " + esc(h.note)}</td></tr>`).join("")}</tbody></table></div>
     </div></div>`;
   } else if (c && !c.active) {
-    html += `<div class="notice ok">${icon("check")}<span>Capture <b>${esc(c.name)}</b> stopped. Switch the WireGuard tunnel off in the emulator, then <button class="link" id="cap-build">build its report</button>.</span></div>`;
+    const csrc = c.source || "emulator";
+    if (c.pulling) {
+      html += `<div class="notice pulling">${mavIcon("phone", 32)}<span><b>Pulling the Bluetooth log from your phone…</b><br>The phone is writing a bug report (1 to 3 minutes). Keep it connected and unlocked. Only the Bluetooth log is kept.<br><span class="aqua-progress wide"><span style="width:100%"></span></span></span></div>`;
+    } else if (csrc !== "emulator" && c.phone_log && c.phone_log.startsWith("failed")) {
+      html += `<div class="notice">${icon("alert")}<span><b>The Bluetooth log could not be pulled.</b><br>${esc(cap(c.phone_log.replace(/^failed: /, "")))}<br><button class="link" id="cap-pull">Try again</button></span></div>`;
+    } else {
+      const parts = [];
+      if (csrc !== "phone") parts.push("switch the WireGuard tunnel off in the emulator");
+      html += `<div class="notice ok">${icon("check")}<span>Capture <b>${esc(c.name)}</b> stopped${c.phone_log ? ` · phone: ${esc(c.phone_log)}` : ""}. ${parts.length ? cap(parts.join(", ")) + ", then" : "Now"} <button class="link" id="cap-build">build its report</button>.</span></div>`;
+    }
   }
   $("#page-capture").innerHTML = html;
   renderCaptureCounters();
   const val = (id) => ($(id) ? $(id).value.trim() : "");
+  $$("[data-src]").forEach((b) => (b.onclick = () => { S.source = b.dataset.src; if (S.source !== "emulator") refreshPhone(); renderCapture(); }));
   $("#cap-kind").onchange = (e) => { S.kind = e.target.value; renderCapture(); };
   $("#cap-dev").oninput = (e) => { S.device = e.target.value.trim(); };
   if ($("#cap-name")) $("#cap-name").oninput = (e) => { S.capName = e.target.value; };
-  if ($("#cap-frida")) $("#cap-frida").onchange = (e) => { S.capFrida = e.target.checked; };
-  if ($("#cap-start")) $("#cap-start").onclick = () => act(() => api("/api/capture/start", { name: val("#cap-name"), package: val("#cap-pkg"), frida: S.capFrida }), "The capture could not start.");
+  if ($("#cap-frida")) $("#cap-frida").onchange = (e) => { S.capFrida = e.target.checked; renderCapture(); };
+  if ($("#cap-start")) $("#cap-start").onclick = () => act(() => api("/api/capture/start", { name: val("#cap-name"), package: val("#cap-pkg"), source: src, frida: S.capFrida }), "The capture could not start.");
   if ($("#cap-stop")) $("#cap-stop").onclick = () => act(() => api("/api/capture/stop", {}));
+  if ($("#cap-pull")) $("#cap-pull").onclick = () => act(() => api("/api/capture/pull-phone", {}), "The phone log could not be pulled.");
   if ($("#cap-build")) $("#cap-build").onclick = () => { S.reportSession = c.name; selectTab("report"); buildReport(); };
   const tag = (action) => act(() => api("/api/capture/tag", { type: "tag", device: S.device, action, kind: S.kind }), "The action could not be tagged.");
   $$("[data-tag]").forEach((b) => (b.onclick = () => tag(b.dataset.tag)));
@@ -397,11 +477,21 @@ function renderCapture() {
   if ($("#tag-mark")) $("#tag-mark").onclick = () => act(() => api("/api/capture/tag", { type: "mark", note: val("#tag-custom") || "mark" }));
   if ($("#tag-custom-go")) $("#tag-custom-go").onclick = () => { const v = val("#tag-custom"); if (v) tag(v); };
 }
+async function refreshPhone() {
+  const ph = await api("/api/phone").catch(() => null);
+  if (!ph) return;
+  const changed = JSON.stringify(ph) !== JSON.stringify(S.phone);
+  S.phone = ph;
+  if (changed) { renderTree(); if (S.tab === "capture" && !(S.snap.capture && S.snap.capture.active)) renderCapture(); if (S.tab === "vm") renderVM(); }
+}
 function renderCaptureCounters() {
   const el = $("#cap-counters"), c = S.snap.capture;
   if (!el || !c) return;
   const n = c.counts || {};
-  el.innerHTML = [["flows", "Network"], ["frida", "Crypto"], ["ble", "Bluetooth"]].map(([k, l]) => `<div><b>${(n[k] || 0).toLocaleString()}</b><span>${l}</span></div>`).join("");
+  const src = c.source || "emulator";
+  const cols = src === "phone" ? [["ble", "Bluetooth (pulled at stop)"]] : src === "both" ? [["flows", "Network"], ["frida", "Crypto"], ["ble", "Bluetooth (at stop)"]] : [["flows", "Network"], ["frida", "Crypto"]];
+  el.style.gridTemplateColumns = `repeat(${cols.length}, 1fr)`;
+  el.innerHTML = cols.map(([k, l]) => `<div><b>${(n[k] || 0).toLocaleString()}</b><span>${l}</span></div>`).join("");
 }
 
 // ---------------- report ----------------
@@ -589,7 +679,7 @@ document.addEventListener("keydown", (e) => {
 
 // ---------------- sheets ----------------
 const linkify = (t) => esc(t).replace(/https:\/\/[^\s<]+/g, (u) => `<a href="#" data-url="${u}">${u}</a>`);
-const SHEET_ICON = { license: "sdk", pick: "avd", upload: "vendor", choice: "app", info: "app" };
+const SHEET_ICON = { license: "sdk", pick: "avd", upload: "vendor", choice: "app", info: "app", guide: "phone" };
 
 function renderDialog() {
   const d = $("#dialog");
@@ -637,7 +727,7 @@ function promptSheet(p) {
     const opts = p.options.slice().reverse();
     d.innerHTML = sheet(ic, p.title, linkify(p.body),
       `<span class="left">${esc(stageTitle(p.stage))}</span>${opts.map((o, i) => `<button class="btn ${i === opts.length - 1 ? "primary" : ""}" data-ans="${esc(o)}">${esc(o)}</button>`).join("")}`,
-      p.kind === "license" ? "license" : "");
+      p.kind === "license" ? "license" : p.kind === "guide" ? "guide" : "");
     $$("[data-ans]", d).forEach((b) => (b.onclick = () => answer(b.dataset.ans)));
     const primary = $(".btn.primary", d); if (primary) primary.focus();
   }
@@ -672,16 +762,14 @@ function settingsDialog() {
         <option value="wireguard" ${s.proxy_mode !== "regular" ? "selected" : ""}>WireGuard tunnel: all traffic, including MQTT (recommended)</option>
         <option value="regular" ${s.proxy_mode === "regular" ? "selected" : ""}>HTTP proxy: HTTP and HTTPS only</option></select></label>
       <label class="field"><span>Vendor app package</span><input class="input" id="set-pkg" value="${esc(s.package)}" placeholder="com.smart.vta"></label>
-      <label class="check"><input type="checkbox" id="set-bt" ${s.bluetooth ? "checked" : ""}> Bluetooth through a USB dongle (Bumble bridge)</label>
-      <label class="field"><span>Dongle (Bumble USB moniker)</span><input class="input" id="set-usb" value="${esc(s.usb)}" placeholder="usb:0"></label>
-      <span class="muted" style="font-size:11px">Network mode and Bluetooth apply the next time the virtual machine powers on. Memory changes after re-running the “Emulator” stage.</span>
+      <span class="muted" style="font-size:11px">Network mode applies the next time the virtual machine powers on. Memory changes after re-running the “Emulator” stage. Bluetooth is recorded on your real phone (Set Up Phone…).</span>
     </div>`;
   localDialog(sheet("avd", "Virtual Machine Settings", body, `<button class="btn" id="set-cancel">Cancel</button><button class="btn primary" id="set-save">Save</button>`),
     (d, close) => {
       $("#set-cancel", d).onclick = close;
       $("#set-save", d).onclick = async () => {
         const next = { ...s, ram_mb: +$("#set-ram", d).value, proxy_mode: $("#set-proxy", d).value, package: $("#set-pkg", d).value.trim(),
-          bluetooth: $("#set-bt", d).checked, usb: $("#set-usb", d).value.trim() || "usb:0" };
+          bluetooth: false };
         const r = await act(() => api("/api/settings", next), "The settings could not be saved.");
         if (r) { S.snap.settings = r; close(); renderPage(); }
       };

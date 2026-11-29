@@ -232,13 +232,14 @@ func (s *Server) routes() {
 		var req struct {
 			Name    string `json:"name"`
 			Package string `json:"package"`
+			Source  string `json:"source"`
 			Frida   bool   `json:"frida"`
 		}
 		if err := decode(r, &req); err != nil {
 			fail(w, err)
 			return
 		}
-		st, err := s.eng.StartCapture(req.Name, req.Package, req.Frida)
+		st, err := s.eng.StartCapture(req.Name, req.Package, req.Source, req.Frida)
 		if err != nil {
 			fail(w, err)
 			return
@@ -267,6 +268,18 @@ func (s *Server) routes() {
 			req.Type = "tag"
 		}
 		if err := s.eng.Tag(req.Type, req.Device, req.Action, req.Kind, req.Note); err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+
+	m.HandleFunc("GET /api/phone", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, s.eng.Phone())
+	})
+
+	m.HandleFunc("POST /api/capture/pull-phone", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.eng.RetryPhoneLog(); err != nil {
 			fail(w, err)
 			return
 		}

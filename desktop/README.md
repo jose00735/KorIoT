@@ -11,19 +11,27 @@ Everything lives in one window. The **Dock** along its bottom is the recipe, one
 | 1 | Host check | Windows version, RAM, disk, CPU virtualization, Windows Hypervisor Platform (offers to enable it, with UAC) |
 | 2 | Java | Researches and downloads the newest Eclipse Temurin 17 JRE (checksum verified) |
 | 3 | Android SDK | Researches the newest command-line tools in Google's repository index, shows you Google's SDK terms, installs adb, the emulator and the Android 11 Google APIs image (uses the new Android CLI with `--no-metrics`, or `sdkmanager` on older tools) |
-| 4 | Emulator | Creates the `koriot-lab` AVD and checks hardware acceleration |
+| 4 | Emulator | Creates the `koriot-lab` AVD (Android 11 Google APIs x86_64: it translates ARM, so ARM-only vendor apps install) and checks hardware acceleration |
 | 5 | Python | Downloads uv, a private Python 3.12, and mitmproxy, Frida and Bumble; creates the mitmproxy CA |
 | 6 | Boot & root | First boot with a writable system, `adb root`, verity off, mitmproxy CA as a system certificate |
 | 7 | Frida & VPN | frida-server matching the Python Frida version; WireGuard app + a tunnel config pointing at mitmproxy |
 | 8 | Vendor app | Pulls VTA+ (or any app) from your phone over USB, or takes uploaded APKs, and installs it |
-| 9 | Decompiler* | jadx (with its own JRE) to read the vendor app |
-| 10 | Bluetooth* | Zadig for WinUSB, Bumble probe; the emulator then gets your USB dongle's Bluetooth |
-| 11 | Capture | mitmproxy (WireGuard mode), Frida, Bluetooth log, and the action tagger |
-| 12 | Report | `capture-report.md/.json` with per-action differentials |
+| 9 | Phone* | Step-by-step, checked over USB: Developer options, USB debugging (with the “Allow” prompt), the Bluetooth HCI snoop log set to Enabled, Bluetooth restart |
+| 10 | Decompiler* | jadx (with its own JRE) to read the vendor app |
+| 11 | Capture | Emulator (mitmproxy in WireGuard mode + Frida), Phone (Bluetooth snoop log, pulled through a bug report at stop), or Both |
+| 12 | Report | `capture-report.md/.json` with per-action differentials, including Bluetooth writes per characteristic |
 
 \* optional. Dock badges: **!** means the stage needs you; **×** means it failed (click for the error and Retry). A light under an icon means done; a bouncing icon is running, with a progress bar when it downloads.
 
 Press **`** (backquote) for the drop-down Terminal: every command and its full output, filterable per stage, plus a prompt that runs commands with the lab's `adb`, `emulator`, `python` and `uv` on PATH.
+
+## Three kinds of capture
+
+| Source | Where you do the actions | What is recorded |
+|---|---|---|
+| **Emulator** (Wi-Fi & cloud) | the vendor app in the emulator | all its network traffic through mitmproxy (WireGuard tunnel “koriot”), decrypted crypto calls via Frida |
+| **Phone** (Bluetooth) | the vendor app on your real phone | every Bluetooth packet from the phone's HCI snoop log; pulled through a bug report when you stop (only the Bluetooth log is kept), with the phone's clock aligned to the PC |
+| **Both** (pairing) | Bluetooth setup on the phone, the rest in the emulator (same account) | both of the above in one session and one report |
 
 Nothing is installed system-wide. Tools live in `%LOCALAPPDATA%\KorIoT\lab`, captures in `Documents\KorIoT\captures`.
 

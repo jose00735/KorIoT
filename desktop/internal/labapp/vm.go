@@ -30,8 +30,9 @@ type VMState struct {
 	Serial  string   `json:"serial,omitempty"`
 	Android string   `json:"android,omitempty"`
 	Root    bool     `json:"root"`
-	Phones  []string `json:"phones"` // real devices connected over USB
-	Shot    int64    `json:"shot"`   // bumps when a new screenshot is available
+	Phones  []string `json:"phones"`  // real devices connected over USB and authorized
+	Pending []string `json:"pending"` // phones waiting for "Allow USB debugging?" (unauthorized/offline)
+	Shot    int64    `json:"shot"`    // bumps when a new screenshot is available
 }
 
 // adbQuick runs adb without logging (polling, probes).
@@ -76,6 +77,8 @@ func (e *Engine) pollVM() {
 				}
 			} else if f[1] == "device" {
 				vm.Phones = append(vm.Phones, f[0])
+			} else {
+				vm.Pending = append(vm.Pending, f[0])
 			}
 		}
 	}
@@ -93,8 +96,8 @@ func (e *Engine) pollVM() {
 	e.mu.Lock()
 	booted := vm.State == "on" && e.vm.State != "on"
 	vm.Shot = e.vm.Shot
-	changed := fmt.Sprint(vm.State, vm.Serial, vm.Android, vm.Root, vm.Phones) !=
-		fmt.Sprint(e.vm.State, e.vm.Serial, e.vm.Android, e.vm.Root, e.vm.Phones)
+	changed := fmt.Sprint(vm.State, vm.Serial, vm.Android, vm.Root, vm.Phones, vm.Pending) !=
+		fmt.Sprint(e.vm.State, e.vm.Serial, e.vm.Android, e.vm.Root, e.vm.Phones, e.vm.Pending)
 	if vm.State == "on" {
 		vm.Shot = time.Now().Unix()
 	}

@@ -180,11 +180,23 @@ def rfcomm_payload(frame: bytes):
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("log")
+    ap.add_argument("log", nargs="+", help="one or more btsnoop logs (e.g. btsnoop_hci.log and .log.last)")
     ap.add_argument("--session", required=True)
     ap.add_argument("--clock-offset", type=float, default=0.0)
     args = ap.parse_args()
-    events = Parser(args.clock_offset).parse(Path(args.log).read_bytes())
+    events = []
+    for log in args.log:
+        try:
+            events += Parser(args.clock_offset).parse(Path(log).read_bytes())
+        except SystemExit as exc:
+            print(f"skipping {log}: {exc}")
+    seen, unique = set(), []
+    for ev in sorted(events, key=lambda e: e["ts"]):
+        key = json.dumps(ev, sort_keys=True)
+        if key not in seen:
+            seen.add(key)
+            unique.append(ev)
+    events = unique
     out = Path(args.session)
     out.mkdir(parents=True, exist_ok=True)
     with (out / "ble.jsonl").open("w", encoding="utf-8") as fh:

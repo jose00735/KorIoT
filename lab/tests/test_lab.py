@@ -71,6 +71,21 @@ class LabTests(unittest.TestCase):
             ev = btsnoop.Parser().parse(path.read_bytes())[0]
         self.assertEqual((ev["op"], ev["handle"], ev["value"], ev["dir"]), ("write_cmd", 0x2A, "aa0150", "phone->dev"))
 
+    def test_ble_differentials(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = Path(d)
+            t0 = 1_700_000_000.0
+            tags = [{"type": "tag", "ts": t0, "device": "speaker", "action": "volume up"},
+                    {"type": "tag", "ts": t0 + 10, "device": "speaker", "action": "volume down"},
+                    {"type": "stop", "ts": t0 + 20}]
+            (s / "tags.jsonl").write_text("\n".join(json.dumps(t) for t in tags))
+            ble = [{"stream": "ble", "ts": t0 + 1, "proto": "att", "dir": "phone->dev", "peer": "AA:BB", "op": "write_cmd", "handle": 42, "value": "aa0150"},
+                   {"stream": "ble", "ts": t0 + 11, "proto": "att", "dir": "phone->dev", "peer": "AA:BB", "op": "write_cmd", "handle": 42, "value": "aa0140"}]
+            (s / "ble.jsonl").write_text("\n".join(json.dumps(b) for b in ble))
+            subprocess.run([sys.executable, str(LAB / "tools" / "build_report.py"), str(s)], check=True, capture_output=True)
+            rep = json.loads((s / "capture-report.json").read_text())
+            self.assertEqual(rep["differentials"]["speaker"]["ble:write_cmd.h42"], {"volume up": "aa0150", "volume down": "aa0140"})
+
     def test_report_differentials(self):
         with tempfile.TemporaryDirectory() as d:
             s = Path(d)

@@ -123,6 +123,12 @@ def payloads(ev: dict) -> list:
             p = (pkt.get("payload") or {})
             if "json" in p:
                 out.append(("mqtt:" + pkt.get("topic", ""), p["json"]))
+    elif s == "ble" and ev.get("value") and ev.get("op") in ("write_req", "write_cmd", "notify", "indicate"):
+        # GATT traffic: one fact per characteristic handle, so the differentials show
+        # which bytes change between actions (e.g. volume up vs volume down)
+        out.append((f"ble:{ev.get('peer') or '?'}", {f"{ev['op']}.h{ev.get('handle')}": ev["value"]}))
+    elif s == "ble" and ev.get("value") and ev.get("proto") not in (None, "att"):
+        out.append((f"ble:{ev.get('peer') or '?'}", {f"{ev['proto']}.{ev.get('dir')}": ev["value"][:120]}))
     elif s == "frida" and ev.get("type") == "crypto":
         for part in ("input_text", "output_text"):
             j = try_json(ev.get(part))
