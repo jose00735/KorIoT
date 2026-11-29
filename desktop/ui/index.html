@@ -31,105 +31,82 @@
     <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5" y="5" width="8.5" height="8.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3 10.5V3.2c0-.2.2-.4.4-.4h7.1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
     <symbol id="i-phone" viewBox="0 0 16 16"><rect x="4.5" y="1.5" width="7" height="13" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 12.4h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
     <symbol id="i-code" viewBox="0 0 16 16"><path d="M5.5 4.5 2 8l3.5 3.5m5-7L14 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-caret" viewBox="0 0 16 16"><path d="M4.5 6.5 8 10l3.5-3.5z" fill="currentColor"/></symbol>
     <symbol id="i-k" viewBox="0 0 16 16"><path d="M5 2.5v11M5 9l5.5-6.5M7 7l4.5 6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>
 
-<div class="screen-root">
-  <!-- menu bar -->
-  <nav class="menubar" aria-label="Menu bar">
-    <span class="mb-logo" title="KorIoT"><svg class="ic"><use href="#i-k"/></svg></span>
-    <span class="mb-app">KorIoT Lab</span>
-    <div class="menu"><button class="menu-btn" aria-haspopup="true">File</button>
-      <div class="menu-pop" role="menu">
-        <button role="menuitem" data-act="open-captures">Open Captures Folder</button>
-        <button role="menuitem" data-act="open-lab">Open Lab Folder</button>
-        <hr>
-        <button role="menuitem" data-act="win:close">Quit KorIoT Lab</button>
-      </div></div>
-    <div class="menu"><button class="menu-btn" aria-haspopup="true">View</button>
-      <div class="menu-pop" role="menu">
-        <button role="menuitem" data-act="terminal">Terminal <kbd>`</kbd></button>
-        <hr>
-        <button role="menuitem" data-act="tab:home">Welcome</button>
-        <button role="menuitem" data-act="tab:vm">koriot-lab</button>
-        <button role="menuitem" data-act="tab:capture">Capture</button>
-        <button role="menuitem" data-act="tab:report">Report</button>
-      </div></div>
-    <div class="menu"><button class="menu-btn" aria-haspopup="true">Virtual Machine</button>
-      <div class="menu-pop" role="menu">
-        <button role="menuitem" data-act="power-on">Power On</button>
-        <button role="menuitem" data-act="power-off">Power Off</button>
-        <hr>
-        <button role="menuitem" data-act="setup">Set Up Everything</button>
-        <button role="menuitem" data-act="run:app">Install Vendor App…</button>
-        <button role="menuitem" data-act="jadx">Open App in jadx</button>
-        <hr>
-        <button role="menuitem" data-act="settings">Settings…</button>
-      </div></div>
-    <div class="menu"><button class="menu-btn" aria-haspopup="true">Help</button>
-      <div class="menu-pop" role="menu">
-        <button role="menuitem" data-act="url:https://github.com/jose00735/koriot/blob/main/lab/README.md">KorIoT Lab Guide</button>
-        <button role="menuitem" data-act="url:https://github.com/jose00735/koriot">KorIoT on GitHub</button>
-      </div></div>
-    <span class="mb-spacer"></span>
-    <span class="mb-item" id="mb-vm"><span class="dot"></span><span id="vm-pill-text">Powered off</span></span>
-    <span class="mb-item" id="mb-clock"></span>
-  </nav>
-
-  <!-- the window -->
-  <div class="window">
-    <header class="unified">
-      <div class="titlerow">
-        <div class="lights">
-          <button class="tl close" data-act="win:close" aria-label="Close"></button>
-          <button class="tl min" data-act="win:minimize" aria-label="Minimize"></button>
-          <button class="tl zoom" data-act="win:zoom" aria-label="Zoom"></button>
-        </div>
-        <div class="wtitle" id="wtitle">koriot-lab</div>
+<div class="win" id="win">
+  <header class="unified">
+    <div class="titlerow">
+      <div class="lights">
+        <button class="tl close" data-act="win:close" aria-label="Close" title="Close"></button>
+        <button class="tl min" data-act="win:minimize" aria-label="Minimize" title="Minimize"></button>
+        <button class="tl zoom" data-act="win:zoom" aria-label="Zoom" title="Zoom"></button>
       </div>
-      <div class="toolbar" role="toolbar" aria-label="Lab controls">
-        <div class="tbi"><div class="seg-ctl">
-          <button data-act="power-on" title="Boot the koriot-lab emulator"><svg class="ic go"><use href="#i-play"/></svg></button>
-          <button data-act="power-off" title="Shut the emulator down"><svg class="ic"><use href="#i-stop"/></svg></button>
-        </div><span class="tbl">Power</span></div>
-        <div class="tbi"><button class="tx" data-act="setup" title="Run every setup stage that is not done yet"><svg class="ic"><use href="#i-setup"/></svg></button><span class="tbl">Set Up</span></div>
-        <div class="tbi"><button class="tx" data-act="cancel" id="tb-cancel" title="Stop the running stage"><svg class="ic"><use href="#i-cancel"/></svg></button><span class="tbl">Cancel</span></div>
-        <div class="tbi"><div class="seg-ctl">
-          <button data-act="tab:capture" title="Record what the vendor app sends"><svg class="ic rec"><use href="#i-record"/></svg></button>
-          <button data-act="tab:report" title="Build and read capture reports"><svg class="ic"><use href="#i-report"/></svg></button>
-        </div><span class="tbl">Capture · Report</span></div>
-        <span class="tb-flex"></span>
-        <div class="tbi"><button class="tx" data-act="terminal" title="Terminal (`)"><svg class="ic"><use href="#i-terminal"/></svg></button><span class="tbl">Terminal</span></div>
-        <div class="tbi"><label class="searchfield"><svg class="ic"><use href="#i-search"/></svg><input id="lib-filter" type="search" placeholder="Search" aria-label="Search the sidebar"></label><span class="tbl">Search</span></div>
-      </div>
-    </header>
-    <div class="tabbar" role="tablist" id="tabs"></div>
-
-    <div class="wbody">
-      <aside class="sidebar" aria-label="Sidebar"><ul class="tree" id="tree"></ul></aside>
-      <section class="content">
-        <div class="page" id="page-home" role="tabpanel"></div>
-        <div class="page" id="page-vm" role="tabpanel" hidden></div>
-        <div class="page" id="page-capture" role="tabpanel" hidden></div>
-        <div class="page" id="page-report" role="tabpanel" hidden></div>
-      </section>
+      <div class="wtitle" id="wtitle">koriot-lab</div>
     </div>
-    <footer class="wbottom"><span id="status-text">Ready</span><span class="aqua-progress" id="status-progress" hidden><span></span></span><span class="status-right">Press <kbd>`</kbd> for the Terminal</span></footer>
-    <div class="sheet-layer" id="dialog" hidden></div>
+    <div class="toolbar" role="toolbar" aria-label="Lab controls">
+      <div class="tbi"><div class="seg-ctl">
+        <button data-act="power-on" title="Boot the koriot-lab emulator" aria-label="Power on"><svg class="ic go"><use href="#i-play"/></svg></button>
+        <button data-act="power-off" title="Shut the emulator down" aria-label="Power off"><svg class="ic"><use href="#i-stop"/></svg></button>
+      </div><span class="tbl">Power</span></div>
+      <div class="tbi"><button class="tx" data-act="setup" title="Run every setup stage that is not done yet" aria-label="Set up everything"><svg class="ic"><use href="#i-setup"/></svg></button><span class="tbl">Set Up</span></div>
+      <div class="tbi"><button class="tx" data-act="cancel" id="tb-cancel" title="Stop the running stage" aria-label="Cancel"><svg class="ic"><use href="#i-cancel"/></svg></button><span class="tbl">Cancel</span></div>
+      <div class="tbi"><div class="seg-ctl">
+        <button data-act="tab:capture" title="Record what the vendor app sends" aria-label="Capture"><svg class="ic rec"><use href="#i-record"/></svg></button>
+        <button data-act="tab:report" title="Build and read capture reports" aria-label="Report"><svg class="ic"><use href="#i-report"/></svg></button>
+      </div><span class="tbl">Capture · Report</span></div>
+      <div class="tbi menu" id="action-menu"><button class="tx menu-btn" aria-haspopup="true" aria-label="Action menu" title="More actions"><svg class="ic"><use href="#i-gear"/></svg><svg class="ic caret"><use href="#i-caret"/></svg></button><span class="tbl">Action</span>
+        <div class="menu-pop" role="menu">
+          <div class="menu-h">Virtual Machine</div>
+          <button role="menuitem" data-act="power-on">Power On</button>
+          <button role="menuitem" data-act="power-off">Power Off</button>
+          <button role="menuitem" data-act="setup">Set Up Everything</button>
+          <button role="menuitem" data-act="run:app">Install Vendor App…</button>
+          <button role="menuitem" data-act="jadx">Open App in jadx</button>
+          <button role="menuitem" data-act="settings">Settings…</button>
+          <hr>
+          <div class="menu-h">Folders</div>
+          <button role="menuitem" data-act="open-captures">Open Captures Folder</button>
+          <button role="menuitem" data-act="open-lab">Open Lab Folder</button>
+          <hr>
+          <div class="menu-h">Help</div>
+          <button role="menuitem" data-act="url:https://github.com/jose00735/koriot/blob/main/lab/README.md">KorIoT Lab Guide</button>
+          <button role="menuitem" data-act="url:https://github.com/jose00735/koriot">KorIoT on GitHub</button>
+          <hr>
+          <button role="menuitem" data-act="win:close">Quit KorIoT Lab</button>
+        </div></div>
+      <span class="tb-flex"></span>
+      <div class="tbi"><button class="tx" data-act="terminal" title="Terminal (`)" aria-label="Terminal"><svg class="ic"><use href="#i-terminal"/></svg></button><span class="tbl">Terminal</span></div>
+      <div class="tbi"><label class="searchfield"><svg class="ic"><use href="#i-search"/></svg><input id="lib-filter" type="search" placeholder="Search" aria-label="Search the sidebar"></label><span class="tbl">Search</span></div>
+    </div>
+  </header>
+  <div class="tabbar" role="tablist" id="tabs"></div>
+
+  <div class="wbody">
+    <aside class="sidebar" aria-label="Sidebar"><ul class="tree" id="tree"></ul></aside>
+    <section class="content">
+      <div class="page" id="page-home" role="tabpanel"></div>
+      <div class="page" id="page-vm" role="tabpanel" hidden></div>
+      <div class="page" id="page-capture" role="tabpanel" hidden></div>
+      <div class="page" id="page-report" role="tabpanel" hidden></div>
+    </section>
   </div>
 
-  <!-- the Dock: one icon per recipe stage -->
+  <!-- the Dock: one icon per recipe stage, inside the window -->
   <footer class="dock-zone" aria-label="Recipe stages">
     <div class="dock">
       <div class="shelf" aria-hidden="true"></div>
       <ol class="dock-icons" id="track"></ol>
     </div>
   </footer>
+  <footer class="wbottom"><span id="status-text">Ready</span><span class="aqua-progress" id="status-progress" hidden><span></span></span>
+    <span class="status-right"><span class="vm-status" id="mb-vm"><span class="dot"></span><span id="vm-pill-text">koriot-lab: Off</span></span><span class="sep"></span>Press <kbd>`</kbd> for the Terminal</span></footer>
 
-  <div class="popover" id="stage-pop" hidden></div>
+  <div class="sheet-layer" id="dialog" hidden></div>
 
-  <!-- Quake-style Terminal window -->
+  <!-- Quake-style Terminal window: drops from under the toolbar -->
   <section class="quake" id="quake" aria-label="Terminal" hidden>
     <div class="term-title">
       <div class="lights small">
@@ -144,6 +121,14 @@
     <div class="q-out" id="q-out" role="log" aria-live="off"></div>
     <form class="q-in" id="q-form"><span class="q-prompt">koriot-lab:~ lab$</span><input id="q-input" autocomplete="off" spellcheck="false" aria-label="Command (runs with the lab's adb, emulator, python on PATH)"></form>
   </section>
+
+  <div class="popover" id="stage-pop" hidden></div>
+
+  <!-- resize handles for the frameless window -->
+  <div class="rz" aria-hidden="true">
+    <i data-rz="t"></i><i data-rz="b"></i><i data-rz="l"></i><i data-rz="r"></i>
+    <i data-rz="tl"></i><i data-rz="tr"></i><i data-rz="bl"></i><i data-rz="br"></i>
+  </div>
 </div>
 <script src="app.js"></script>
 </body>

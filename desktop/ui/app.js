@@ -63,8 +63,8 @@ async function boot() {
   selectTab(S.tab);
   scrollTerm(true);
   connect();
-  clock();
-  setInterval(clock, 20000);
+  layout();
+  window.addEventListener("resize", layout);
   setInterval(tick, 2500);
 }
 
@@ -117,9 +117,14 @@ async function tick() {
 
 function renderAll() { renderToolbar(); renderTree(); renderTabs(); renderPage(); renderTrack(); renderFilters(); renderDialog(); }
 function setStatus(t) { $("#status-text").textContent = t; }
-function clock() {
-  $("#mb-clock").textContent = new Date().toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }).replace(",", "");
+// window chrome: frameless mode (set by the Windows host), maximized state, chrome height for sheets/terminal
+function layout() {
+  document.body.classList.toggle("frameless", !!window.koriotFrameless);
+  document.body.classList.toggle("maximized", window.outerWidth >= screen.availWidth - 2 && window.outerHeight >= screen.availHeight - 2);
+  document.documentElement.style.setProperty("--chrome-h", $(".unified").offsetHeight + $(".tabbar").offsetHeight + "px");
+  if (!$("#stage-pop").hidden) placePop();
 }
+const cap = (t) => String(t || "").replace(/^\s*\w/, (c) => c.toUpperCase());
 function renderProgress() {
   const id = stageRunning(); const st = id && stageById(id);
   const bar = $("#status-progress");
@@ -135,7 +140,7 @@ function renderToolbar() {
   $$('[data-act="power-off"]').forEach((b) => (b.disabled = st === "off"));
   $$('[data-act="setup"]').forEach((b) => (b.disabled = running));
   $$('[data-act="cancel"]').forEach((b) => (b.disabled = !running));
-  $("#mb-vm").className = "mb-item " + st;
+  $("#mb-vm").className = "vm-status " + st;
   $("#vm-pill-text").textContent = { off: "koriot-lab: Off", booting: "koriot-lab: Booting…", on: `koriot-lab: Android ${vm().android || ""}` }[st] || st;
   $$('.tx[data-act="terminal"]').forEach((b) => b.classList.toggle("on", S.termOpen));
 }
@@ -161,11 +166,23 @@ document.addEventListener("mouseover", (ev) => {
   }
 });
 // drag the window by its title bar / toolbar background (only when the native frame is hidden)
+// start the native move only once the mouse actually moves, so double-click (zoom) still works
+let dragFrom = null;
 $(".unified").addEventListener("mousedown", (ev) => {
-  if (ev.button !== 0 || ev.target.closest("button, input, label, .tbi")) return;
-  if (window.koriotDrag) window.koriotDrag();
+  dragFrom = ev.button === 0 && !ev.target.closest("button, input, label, .tbi") ? { x: ev.screenX, y: ev.screenY } : null;
 });
+document.addEventListener("mousemove", (ev) => {
+  if (!dragFrom || !(ev.buttons & 1)) { dragFrom = null; return; }
+  if (Math.abs(ev.screenX - dragFrom.x) + Math.abs(ev.screenY - dragFrom.y) > 3) {
+    dragFrom = null;
+    if (window.koriotDrag) window.koriotDrag();
+  }
+});
+document.addEventListener("mouseup", () => { dragFrom = null; });
 $(".titlerow").addEventListener("dblclick", (ev) => { if (!ev.target.closest("button")) winCtl("zoom"); });
+$$("[data-rz]").forEach((h) => h.addEventListener("mousedown", (ev) => {
+  if (ev.button === 0 && window.koriotResize) { ev.preventDefault(); window.koriotResize(h.dataset.rz); }
+}));
 function winCtl(action) { if (window.koriotWindow) window.koriotWindow(action); }
 
 async function doAct(name) {
@@ -174,7 +191,11 @@ async function doAct(name) {
   if (name.startsWith("url:")) return openURL(name.slice(4));
   if (name.startsWith("win:")) return winCtl(name.slice(4));
   switch (name) {
-    case "power-on": return act(() => api("/api/vm/on", {}), "The virtual machine could not power on.");
+    case "power-on":
+      try { return await api("/api/vm/on", {}); } catch (e) {
+        if (/setup|not installed|does not exist/i.test(e.message)) return offerSetup(e.message);
+        return showMessage("The virtual machine could not power on.", e.message);
+      }
     case "power-off": return act(() => api("/api/vm/off", {}), "The virtual machine could not power off.");
     case "setup": return act(() => api("/api/run", { setup: true }), "The setup could not start.");
     case "cancel": return act(() => api("/api/cancel", {}));
@@ -629,9 +650,19 @@ function localDialog(html, bind) {
   S.dialogs.push(entry); renderDialog();
 }
 function showMessage(title, msg) {
-  setStatus(`${title} ${msg}`);
-  localDialog(sheet("app", title, linkify(msg), `<button class="btn primary" id="msg-ok">OK</button>`),
+  setStatus(`${title} ${cap(msg)}`);
+  localDialog(sheet("app", title, linkify(cap(msg)), `<button class="btn primary" id="msg-ok">OK</button>`),
     (d, close) => { $("#msg-ok", d).onclick = close; $("#msg-ok", d).focus(); });
+}
+function offerSetup(msg) {
+  setStatus("The lab is not set up yet.");
+  localDialog(sheet("avd", "koriot-lab can't start yet", linkify(cap(msg) + ".\n\nSet Up Everything downloads and prepares the emulator first. It only runs the stages that are missing."),
+    `<button class="btn" id="os-cancel">Not Now</button><button class="btn primary" id="os-go">Set Up Everything</button>`),
+    (d, close) => {
+      $("#os-cancel", d).onclick = close;
+      $("#os-go", d).onclick = () => { close(); act(() => api("/api/run", { setup: true }), "The setup could not start."); };
+      $("#os-go", d).focus();
+    });
 }
 function settingsDialog() {
   const s = S.snap.settings;

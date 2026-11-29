@@ -11,41 +11,81 @@ import (
 )
 
 var (
-	user32           = syscall.NewLazyDLL("user32.dll")
-	procShowWindow   = user32.NewProc("ShowWindow")
-	procIsZoomed     = user32.NewProc("IsZoomed")
-	procReleaseCap   = user32.NewProc("ReleaseCapture")
-	procSendMessage  = user32.NewProc("SendMessageW")
-	procGetWindowLng = user32.NewProc("GetWindowLongPtrW")
-	procSetWindowLng = user32.NewProc("SetWindowLongPtrW")
-	procSetWindowPos = user32.NewProc("SetWindowPos")
-	procMessageBox   = user32.NewProc("MessageBoxW")
+	user32            = syscall.NewLazyDLL("user32.dll")
+	dwmapi            = syscall.NewLazyDLL("dwmapi.dll")
+	procShowWindow    = user32.NewProc("ShowWindow")
+	procIsZoomed      = user32.NewProc("IsZoomed")
+	procReleaseCap    = user32.NewProc("ReleaseCapture")
+	procSendMessage   = user32.NewProc("SendMessageW")
+	procSetWindowLong = user32.NewProc("SetWindowLongPtrW")
+	procCallWndProc   = user32.NewProc("CallWindowProcW")
+	procSetWindowPos  = user32.NewProc("SetWindowPos")
+	procMonFromWnd    = user32.NewProc("MonitorFromWindow")
+	procGetMonInfo    = user32.NewProc("GetMonitorInfoW")
+	procMessageBox    = user32.NewProc("MessageBoxW")
+	procDwmExtend     = dwmapi.NewProc("DwmExtendFrameIntoClientArea")
 )
 
 const (
 	swMaximize      = 3
 	swMinimize      = 6
 	swRestore       = 9
+	wmNCCalcSize    = 0x0083
 	wmNCLButtonDown = 0x00A1
 	htCaption       = 2
-	gwlStyle        = ^uintptr(15) // -16
-	wsCaption       = 0x00C00000
+	gwlpWndProc     = ^uintptr(3) // -4
 	swpFrameChanged = 0x0020
 	swpNoMove       = 0x0002
 	swpNoSize       = 0x0001
 	swpNoZOrder     = 0x0004
+	monitorNearest  = 2
 )
 
+type rect struct{ Left, Top, Right, Bottom int32 }
+
+type monitorInfo struct {
+	Size    uint32
+	Monitor rect
+	Work    rect
+	Flags   uint32
+}
+
+// Resize edges the page can start (Win32 hit-test codes).
+var hitCodes = map[string]uintptr{"l": 10, "r": 11, "t": 12, "tl": 13, "tr": 14, "b": 15, "bl": 16, "br": 17}
+
+var origWndProc uintptr
+
+// framelessProc removes the Windows title bar and border (the page draws the
+// Mavericks window instead) while keeping the real window styles, so snapping,
+// the shadow, minimize/maximize animations and Windows 11 rounded corners stay.
+func framelessProc(hwnd, msg, wp, lp uintptr) uintptr {
+	if msg == wmNCCalcSize && wp != 0 {
+		if z, _, _ := procIsZoomed.Call(hwnd); z != 0 {
+			// A maximized window would overflow the screen by its invisible frame:
+			// clamp the client area to the monitor's work area (keeps the taskbar visible).
+			mon, _, _ := procMonFromWnd.Call(hwnd, monitorNearest)
+			mi := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
+			if ok, _, _ := procGetMonInfo.Call(mon, uintptr(unsafe.Pointer(&mi))); ok != 0 {
+				*(*rect)(unsafe.Add(nil, lp)) = mi.Work // NCCALCSIZE_PARAMS.rgrc[0]
+			}
+		}
+		return 0
+	}
+	r, _, _ := procCallWndProc.Call(origWndProc, hwnd, msg, wp, lp)
+	return r
+}
+
 // openWindow shows the UI in a native WebView2 window and blocks until it closes.
-// The Mavericks traffic lights drive the real window; with macFrame the Windows
-// title bar is removed so only the Mavericks chrome shows (drag by the toolbar).
-func openWindow(url, dataRoot string, macFrame bool) bool {
+// By default the window is frameless: the Mavericks traffic lights are its only
+// close/minimize/zoom controls. nativeFrame keeps the Windows title bar.
+func openWindow(url, dataRoot string, nativeFrame bool) bool {
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
 		AutoFocus: true,
 		DataPath:  filepath.Join(dataRoot, "webview"),
 		WindowOptions: webview2.WindowOptions{
-			Title: "KorIoT Lab", Width: 1400, Height: 900, IconId: 2, Center: true, // resource 2 = icon group (1 is the manifest)
+			Title: "KorIoT Lab", Width: 1400, Height: 900, Center: true,
+			IconId: 2, // resource 2 = icon group (1 is the manifest)
 		},
 	})
 	if w == nil {
@@ -54,30 +94,48 @@ func openWindow(url, dataRoot string, macFrame bool) bool {
 	}
 	defer w.Destroy()
 	hwnd := uintptr(w.Window())
-	w.SetSize(1150, 760, webview2.HintMin)
+	w.SetSize(1080, 720, webview2.HintMin)
 
+	// Bound functions run inside a WebView2 event; anything that starts a modal
+	// Win32 loop (move/size) is deferred to the message loop with Dispatch.
 	w.Bind("koriotWindow", func(action string) {
-		switch action {
-		case "close":
-			w.Terminate()
-		case "minimize":
-			procShowWindow.Call(hwnd, swMinimize)
-		case "zoom":
-			if z, _, _ := procIsZoomed.Call(hwnd); z != 0 {
-				procShowWindow.Call(hwnd, swRestore)
-			} else {
-				procShowWindow.Call(hwnd, swMaximize)
+		w.Dispatch(func() {
+			switch action {
+			case "close":
+				w.Terminate()
+			case "minimize":
+				procShowWindow.Call(hwnd, swMinimize)
+			case "zoom":
+				if z, _, _ := procIsZoomed.Call(hwnd); z != 0 {
+					procShowWindow.Call(hwnd, swRestore)
+				} else {
+					procShowWindow.Call(hwnd, swMaximize)
+				}
 			}
-		}
-	})
-	if macFrame {
-		style, _, _ := procGetWindowLng.Call(hwnd, gwlStyle)
-		procSetWindowLng.Call(hwnd, gwlStyle, style&^wsCaption)
-		procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, swpFrameChanged|swpNoMove|swpNoSize|swpNoZOrder)
-		w.Bind("koriotDrag", func() {
-			procReleaseCap.Call()
-			procSendMessage.Call(hwnd, wmNCLButtonDown, htCaption, 0)
 		})
+	})
+	if !nativeFrame {
+		w.Bind("koriotDrag", func() {
+			w.Dispatch(func() {
+				procReleaseCap.Call()
+				procSendMessage.Call(hwnd, wmNCLButtonDown, htCaption, 0)
+			})
+		})
+		w.Bind("koriotResize", func(edge string) {
+			code, ok := hitCodes[edge]
+			if !ok {
+				return
+			}
+			w.Dispatch(func() {
+				procReleaseCap.Call()
+				procSendMessage.Call(hwnd, wmNCLButtonDown, code, 0)
+			})
+		})
+		w.Init("window.koriotFrameless = true;")
+		origWndProc, _, _ = procSetWindowLong.Call(hwnd, gwlpWndProc, syscall.NewCallback(framelessProc))
+		margins := [4]int32{1, 1, 1, 1} // keeps the DWM drop shadow
+		procDwmExtend.Call(hwnd, uintptr(unsafe.Pointer(&margins)))
+		procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, swpFrameChanged|swpNoMove|swpNoSize|swpNoZOrder)
 	}
 	w.Navigate(url)
 	w.Run()

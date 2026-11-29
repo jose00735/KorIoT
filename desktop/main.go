@@ -21,12 +21,12 @@ import (
 //go:embed ui
 var uiFiles embed.FS
 
-var version = "0.2.0"
+var version = "0.3.0"
 
 func main() {
 	browser := flag.Bool("browser", false, "serve the UI and print its URL instead of opening a window")
 	addr := flag.String("addr", "127.0.0.1:0", "listen address (keep it on 127.0.0.1)")
-	macFrame := flag.Bool("mac-frame", false, "experimental: hide the Windows title bar so only the Mavericks window chrome shows")
+	nativeFrame := flag.Bool("native-frame", false, "keep the Windows title bar and border (by default only the Mavericks window chrome shows)")
 	flag.Parse()
 
 	paths := labapp.DefaultPaths()
@@ -50,7 +50,7 @@ func main() {
 	log.Printf("KorIoT %s listening on %s", version, ln.Addr())
 	eng.Log("vm", "info", "KorIoT Lab "+version+" · lab folder "+paths.Root)
 
-	if *browser || !openWindow(url, paths.Root, *macFrame || os.Getenv("KORIOT_MAC_FRAME") == "1") {
+	if *browser || !openWindow(url, paths.Root, *nativeFrame || os.Getenv("KORIOT_NATIVE_FRAME") == "1") {
 		fmt.Println("KorIoT Lab is running at:", url)
 		fmt.Println("Press Ctrl+C to quit.")
 		select {}

@@ -4,7 +4,7 @@ KorIoT Lab is the first section of the KorIoT desktop app: one Mavericks-style w
 
 ## What it does
 
-The **Dock** at the bottom is the recipe, one icon per stage:
+Everything lives in one window. The **Dock** along its bottom is the recipe, one icon per stage:
 
 | # | Stage | What happens |
 |---|---|---|
@@ -30,13 +30,14 @@ Nothing is installed system-wide. Tools live in `%LOCALAPPDATA%\KorIoT\lab`, cap
 ## Run / build
 
 - Release: `KorIoT-Lab-<version>-windows.zip` contains the per-user installer (no admin needed). Needs the Microsoft Edge WebView2 Runtime (preinstalled on Windows 10/11).
-- `--mac-frame` (or the “KorIoT Lab (Mavericks frame)” shortcut) hides the Windows title bar so only the Mavericks window shows; drag it by the toolbar. Experimental: on some Windows 10 builds a thin border remains.
+- The window is frameless: the Mavericks traffic lights are its close, minimize and zoom buttons; drag it by the title bar or toolbar (double-click to zoom), resize from any edge. Windows snapping and the drop shadow still work.
+- `--native-frame` (or the “KorIoT Lab (Windows frame)” shortcut) keeps the normal Windows title bar, as a fallback.
 - `--browser` serves the UI on 127.0.0.1 and prints the URL instead of opening a window (development).
 - Build on any OS: `desktop/build/build.sh` (Go 1.24+, NSIS `makensis`, `zip`; `rsrc` optional to refresh the icon resource).
 
 ```
 desktop/
-  main.go, window_*.go     window (WebView2 on Windows, browser elsewhere), traffic lights → real window controls
+  main.go, window_*.go     frameless WebView2 window on Windows (browser elsewhere); traffic lights, drag and resize → real window controls
   internal/labapp/         the recipe engine: stages, research (latest download links), downloads, processes, VM, capture, report
   internal/web/            local API (token cookie, 127.0.0.1 only) + Server-Sent Events
   ui/                      the Mavericks skin: index.html, app.css, app.js, mavicons.js (original icons)
