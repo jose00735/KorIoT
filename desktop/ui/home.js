@@ -11,7 +11,7 @@ const Home = (() => {
   const ALL_TABS = [["devices", "Devices", "grid"], ["energy", "Energy", "bolt"], ["rules", "Automations", "clock"], ["people", "People", "phone"], ["hubs", "Hubs", "hub"]];
   // a family phone (signed in with a person's token) sees only its devices and energy
   const member = () => !!(H.st && H.st.me && H.st.me.role !== "owner");
-  const tabList = () => member() ? ALL_TABS.filter(([id]) => id !== "rules" && id !== "people") : ALL_TABS;
+  const tabList = () => member() ? ALL_TABS.filter(([id]) => id !== "hubs" && id !== "people") : ALL_TABS;
   const PI_STAGES = ["pi-card", "pi-connect", "pi-install", "pi-pair"];
   const KIND_ICON = { outlet: ["outlet", "outletOn"], light: ["light", "lightOn"], speaker: ["speaker", "speakerOn"] };
   const DAYS = ["S", "M", "T", "W", "T", "F", "S"];
@@ -51,6 +51,7 @@ const Home = (() => {
       H.st = await hapi("/state");
       H.offline = "";
       document.body.classList.toggle("member", member());
+      if (member() && S.profile !== "member") setProfile("member");
     } catch (e) {
       H.offline = e.message;
     }
@@ -138,17 +139,17 @@ const Home = (() => {
     }
     h += head("h-energy", "Energy");
     if (!S.closedHeads["h-energy"]) {
-      h += node("energy:all", "Whole Home", "bolt", "", H.tab === "energy" && H.energyDev === "all");
+      if (!member()) h += node("energy:all", "Whole Home", "bolt", "", H.tab === "energy" && H.energyDev === "all");
       for (const d of devs().filter((x) => has(x, "power_meter"))) if (show(d.name)) h += node("energy:" + d.id, d.name, "bolt", "", H.tab === "energy" && H.energyDev === d.id);
     }
-    h += head("h-hubs", "Hubs");
-    if (!S.closedHeads["h-hubs"]) {
+    if (!member()) h += head("h-hubs", "Hubs");
+    if (!member() && !S.closedHeads["h-hubs"]) {
       const hubs = (H.hubs && H.hubs.hubs) || [{ id: "local", name: "This PC", active: true, online: true, local: true }];
       for (const x of hubs) {
         const st = x.active ? (x.online ? "on" : "down") : x.online ? "booting" : "";
         h += node("hub:" + x.id, x.name, x.local ? "home" : "hub", `<span class="state-dot ${st}" title="${x.active ? "controls the home" : x.online ? "standby" : "offline"}"></span>`, H.tab === "hubs");
       }
-      h += node("hub:add", "Add Raspberry Pi…", "plus");
+      if (S.profile === "pc") h += node("hub:add", "Add Raspberry Pi…", "plus");
     }
     $("#tree").innerHTML = h;
   }
@@ -196,7 +197,9 @@ const Home = (() => {
       case "add": return addDeviceSheet();
       case "scan": return scanSheet();
       case "rule": return ruleSheet();
-      case "settings": return homeSettingsSheet();
+      case "settings": return member() ? window.Member && Member.settings() : homeSettingsSheet();
+      case "logs": return window.Member && Member.capture();
+      case "open-log": return window.Member && Member.openLog();
     }
   }
 
@@ -231,9 +234,11 @@ const Home = (() => {
         <button class="btn" id="dismiss-alerts">Dismiss</button></div>`;
     }
     if (!all.length) {
-      h += `<div class="h-empty">${mavIcon("outlet", 72)}<div><b>No devices yet</b>
-        <p>Add a simulated outlet to try dashboards, energy and automations right away, add a real Tuya device with its local key, or scan your Wi-Fi to find devices.</p>
-        <div class="h-empty-btns"><button class="btn primary" id="add-demo">Add a Simulated Outlet</button><button class="btn" data-act="h:add">Add Device…</button><button class="btn" data-act="h:scan">Scan the Network…</button><button class="btn" data-act="h:vendors">Import from an App Account…</button></div></div></div>`;
+      h += member() ? `<div class="h-empty">${mavIcon("outlet", 72)}<div><b>Nothing shared with you yet</b>
+        <p>The home's owner chooses which devices you can use. They appear here as soon as they are shared with you.</p></div></div>`
+        : `<div class="h-empty">${mavIcon("outlet", 72)}<div><b>No devices yet</b>
+        <p>Add a Tuya device with its local key, bring in every device from your app account, or scan your Wi-Fi to find them.</p>
+        <div class="h-empty-btns"><button class="btn primary" data-act="h:add">Add Device…</button><button class="btn" data-act="h:scan">Scan the Network…</button><button class="btn" data-act="h:vendors">Import from an App Account…</button></div></div></div>`;
     } else if (!list.length) {
       h += `<p class="muted">No devices in this room yet.</p>`;
     } else {
@@ -246,12 +251,6 @@ const Home = (() => {
     el.innerHTML = h;
     bindOffline(el);
     const dm = $("#dismiss-alerts", el); if (dm) dm.onclick = () => act(() => hapi("/alerts/dismiss", {}));
-    const demo = $("#add-demo", el);
-    if (demo) demo.onclick = () => act(async () => {
-      await hapi("/devices", { name: "Desk lamp", room: (H.st.rooms || [])[0] || "", plugin: "sim-outlet", options: { load_w: "40" } });
-      await hapi("/devices", { name: "Space heater", room: (H.st.rooms || [])[1] || "", plugin: "sim-outlet", options: { load_w: "1200" } });
-      await hapi("/devices", { name: "Ceiling light", room: (H.st.rooms || [])[0] || "", plugin: "sim-bulb" });
-    });
     bindTiles(el);
   }
 
@@ -351,21 +350,22 @@ const Home = (() => {
     const meter = has(d, "power_meter") ? `<div class="ds-meter"><div><span>Power</span><b data-f="w">${fmtW(watts(d) || 0)}</b></div><div><span>Voltage</span><b data-f="v">${val(d, "power_meter", "volts") ? val(d, "power_meter", "volts").toFixed(1) + " V" : "—"}</b></div><div><span>Current</span><b data-f="a">${val(d, "power_meter", "amps") !== undefined ? val(d, "power_meter", "amps").toFixed(3) + " A" : "—"}</b></div></div>
       <div class="ds-chart" id="ds-chart"><span class="muted">Loading the last 24 hours…</span></div>` : "";
     const body = `<div class="ds">${meter}${ctrl.join("")}
-      <div class="group-title">Device</div>
+      ${member() ? "" : `<div class="group-title">Device</div>
       <div class="form-grid">
         <label class="field"><span>Name</span><input class="input" id="ds-name" value="${esc(d.name)}"></label>
         <label class="field"><span>Room</span><select class="input" id="ds-room"><option value="">No room</option>${rooms.map((r) => `<option ${r === d.room ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></label>
-      </div>
+      </div>`}
       <p class="muted ds-info">${esc(pluginName(d.plugin))}${d.meta && d.meta.route ? ` · reached over ${esc({ local: "your home Wi-Fi", ble: "Bluetooth", cloud: "the vendor cloud" }[d.meta.route] || d.meta.route)}` : ""}${d.demo ? " · simulated" : ""}<br><span data-f="err" class="${d.meta && /^looking for it/i.test(d.meta.error || "") ? "muted" : "t-err"}">${d.meta && d.meta.error ? esc(cap(d.meta.error)) : ""}</span></p></div>`;
-    localDialog(hsheet(KIND_ICON[d.kind] ? KIND_ICON[d.kind][isOn(d) ? 1 : 0] : "device", d.name, body, `<button class="btn danger left" id="ds-remove">Remove…</button><button class="btn" id="ds-close">Done</button>`, true),
+    localDialog(hsheet(KIND_ICON[d.kind] ? KIND_ICON[d.kind][isOn(d) ? 1 : 0] : "device", d.name, body, `${member() ? "" : `<button class="btn danger left" id="ds-remove">Remove…</button>`}<button class="btn" id="ds-close">Done</button>`, true),
       (dl, close) => {
         const done = () => { H.sheetDev = null; close(); };
         $("#ds-close", dl).onclick = async () => {
+          if (!$("#ds-name", dl)) return done();
           const name = $("#ds-name", dl).value.trim(); const room = $("#ds-room", dl).value;
           if (name && (name !== d.name || room !== (d.room || ""))) await act(() => hapi("/devices/" + encodeURIComponent(id), { name, room }, "PATCH"), "The device could not be renamed.");
           done();
         };
-        $("#ds-remove", dl).onclick = () => {
+        if ($("#ds-remove", dl)) $("#ds-remove", dl).onclick = () => {
           if (!confirmInline($("#ds-remove", dl), "Remove for Good")) return;
           act(async () => { await hapi("/devices/" + encodeURIComponent(id), undefined, "DELETE"); done(); }, "The device could not be removed.");
         };
@@ -467,14 +467,14 @@ const Home = (() => {
     let ps;
     try { ps = await plugins(); } catch (e) { return showMessage("The hub did not answer.", e.message); }
     const rooms = (H.st && H.st.rooms) || [];
-    const real = ps.filter((p) => p.driver !== "sim"); const sim = ps.filter((p) => p.driver === "sim");
+    const real = ps.filter((p) => p.driver !== "sim");
     const brands = (p) => p.driver === "sim" || !(p.vendors || []).length ? "" : ` — ${p.vendors.join(", ")}`;
     const opt = (p) => `<option value="${esc(p.id)}" ${prefill.plugin === p.id ? "selected" : ""}>${esc(p.name + brands(p))}</option>`;
-    const body = `<p>Real devices need their address and local key; simulated ones behave like real outlets and bulbs so you can try everything first.</p>
+    const body = `<p>Wi-Fi devices need their address and local key; Bluetooth devices are chosen from the ones this phone or PC is paired with.</p><div id="ad-bt-found"></div>
       <div class="form-grid">
         <label class="field"><span>Name</span><input class="input" id="ad-name" value="${esc(prefill.name || "")}" placeholder="Living room lamp"></label>
         <label class="field"><span>Room</span><select class="input" id="ad-room"><option value="">No room</option>${rooms.map((r) => `<option>${esc(r)}</option>`).join("")}<option value="__new">New room…</option></select></label>
-        <label class="field wide"><span>Type</span><select class="input" id="ad-plugin"><optgroup label="Devices">${real.map(opt).join("")}</optgroup><optgroup label="Simulated">${sim.map(opt).join("")}</optgroup></select></label>
+        <label class="field wide"><span>Type</span><select class="input" id="ad-plugin">${real.map(opt).join("")}</select></label>
       </div>
       <div class="form-grid" id="ad-conn"></div>
       <p class="muted" id="ad-help"></p>`;
@@ -491,21 +491,50 @@ const Home = (() => {
               <label class="field wide"><span>Device ID</span><input class="input" id="ad-rid" value="${esc(prefill.id || "")}" placeholder="bf1234567890abcdef" spellcheck="false"></label>
               <label class="field wide"><span>Local key (16 characters)</span><input class="input" id="ad-key" type="password" autocomplete="off" spellcheck="false" placeholder="from the vendor app's device list"></label>`;
             $("#ad-help", dl).textContent = "Scan the Network finds the IP, ID and protocol. The local key comes from the vendor's cloud: Accounts (VTA+, OZOM) brings in every device with its key. It stays on the hub.";
-          } else if (p.driver === "samsung-spp") {
-            $("#ad-conn", dl).innerHTML = `<label class="field wide"><span>Bluetooth address</span><input class="input" id="ad-mac" list="ad-paired" value="${esc(prefill.mac || "")}" placeholder="84:D3:52:…" spellcheck="false" autocomplete="off"><datalist id="ad-paired"></datalist></label>`;
-            $("#ad-help", dl).textContent = "Pair the speaker with this phone or PC in the system's Bluetooth settings first. On the phone KorIoT lists the paired devices here; on a PC, Windows' Bluetooth settings show the address under the speaker's properties.";
+          } else if ((p.routes || {}).ble || p.driver === "samsung-spp") {
+            // Bluetooth: pick from what the hub's machine is paired with, compatible devices first
+            $("#ad-conn", dl).innerHTML = `<label class="field wide"><span>Bluetooth device</span><select class="input" id="ad-bt"><option value="">Looking for paired devices…</option></select></label>
+              <label class="field wide" id="ad-mac-f" hidden><span>Bluetooth address</span><input class="input" id="ad-mac" value="${esc(prefill.mac || "")}" placeholder="84:D3:52:1A:51:DF" spellcheck="false" autocomplete="off"></label>`;
+            $("#ad-help", dl).textContent = "Pair the device with this phone or PC in the system's Bluetooth settings first; it then appears in this list.";
+            const sel = $("#ad-bt", dl), macF = $("#ad-mac-f", dl);
+            const typed = () => { macF.hidden = sel.value !== "__type"; if (!macF.hidden) $("#ad-mac", dl).focus(); };
+            sel.onchange = () => {
+              typed();
+              const o = sel.selectedOptions[0];
+              if (o && o.dataset.plugin && o.dataset.plugin !== $("#ad-plugin", dl).value) { $("#ad-plugin", dl).value = o.dataset.plugin; }
+              const n = $("#ad-name", dl); if (o && o.dataset.name && n && !n.value) n.value = o.dataset.name;
+            };
             hapi("/bluetooth/paired").then((r) => {
-              const dlist = $("#ad-paired", dl); if (!dlist || !r.devices) return;
-              dlist.innerHTML = r.devices.map((x) => `<option value="${esc(x.mac)}">${esc(x.name)}</option>`).join("");
-              const sp = r.devices.find((x) => /MX-T|Sound Tower|\[AV\]/i.test(x.name || ""));
-              const m = $("#ad-mac", dl); if (sp && m && !m.value) { m.value = sp.mac; const n = $("#ad-name", dl); if (n && !n.value) n.value = "Speaker"; }
-            }).catch(() => {});
+              const ds = r.devices || [];
+              const opt = (x) => `<option value="${esc(x.mac)}" data-plugin="${esc(x.plugin || "")}" data-name="${esc(x.name || "")}" ${x.configured ? "disabled" : ""}>${esc(x.name || x.mac)} · ${esc(x.mac)}${x.configured ? " (already added)" : ""}</option>`;
+              const ok = ds.filter((x) => x.plugin), other = ds.filter((x) => !x.plugin);
+              sel.innerHTML = (ds.length ? "" : `<option value="">${esc(r.error ? cap(r.error) : "No paired Bluetooth devices")}</option>`) +
+                (ok.length ? `<optgroup label="Works with KorIoT">${ok.map(opt).join("")}</optgroup>` : "") +
+                (other.length ? `<optgroup label="Other paired devices">${other.map(opt).join("")}</optgroup>` : "") +
+                `<option value="__type">Type the address…</option>`;
+              const first = ok.find((x) => !x.configured);
+              if (prefill.mac) sel.value = prefill.mac;
+              else if (first) sel.value = first.mac;
+              else if (!ds.length) sel.value = "__type";
+              sel.onchange();
+            }).catch(() => { sel.innerHTML = `<option value="__type">Type the address…</option>`; typed(); });
           } else {
             $("#ad-conn", dl).innerHTML = "";
             $("#ad-help", dl).textContent = "This device type has no connection settings yet.";
           }
         };
         $("#ad-plugin", dl).onchange = conn; conn();
+        // paired Bluetooth devices that KorIoT can drive, offered right away
+        if (!prefill.plugin) hapi("/bluetooth/paired").then((r) => {
+          const ok = (r.devices || []).filter((x) => x.plugin && !x.configured);
+          const box = $("#ad-bt-found", dl); if (!box || !ok.length) return;
+          box.innerHTML = `<div class="bt-found">${icon("check", "status-ic")}<span>Paired over Bluetooth and ready: ${ok.map((x, i) => `<button class="btn" data-btf="${i}">${esc(x.name || x.mac)}</button>`).join(" ")}</span></div>`;
+          $$("[data-btf]", box).forEach((b) => (b.onclick = () => {
+            const x = ok[+b.dataset.btf];
+            $("#ad-plugin", dl).value = x.plugin; prefill.mac = x.mac; conn();
+            const n = $("#ad-name", dl); if (n && !n.value) n.value = x.name || "";
+          }));
+        }).catch(() => {});
         $("#ad-room", dl).onchange = (e) => {
           if (e.target.value !== "__new") return;
           // browser dialogs are avoided in the app window: swap the menu for a text field
@@ -526,8 +555,9 @@ const Home = (() => {
             if (body.key.length !== 16) throw new Error("the local key must be exactly 16 characters");
             if (!body.remote_id) throw new Error("enter the device ID");
           }
-          if (p.driver === "samsung-spp") {
-            body.address = $("#ad-mac", dl).value.trim().toUpperCase();
+          if ($("#ad-bt", dl)) {
+            const v = $("#ad-bt", dl).value;
+            body.address = (v === "__type" || !v ? $("#ad-mac", dl).value : v).trim().toUpperCase();
             if (!/^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}$/.test(body.address)) throw new Error("enter the speaker's Bluetooth address, like 84:D3:52:1A:51:DF");
           }
           if (room && room !== "__new" && !(H.st.rooms || []).includes(room)) await addRoom(room);
@@ -543,14 +573,16 @@ const Home = (() => {
   }
 
   function scanSheet() {
-    localDialog(hsheet("hub", "Scan the Network", `<p>Tuya devices announce themselves on your Wi-Fi every few seconds. The hub listens for 8 seconds.</p><span class="aqua-progress wide indet" id="sc-bar"><span></span></span><div id="sc-res"></div>`, `<span class="left muted" id="sc-note">Listening on ${esc(hubName())}…</span><button class="btn" id="sc-close">Close</button>`, true),
+    const ro = member(); // family phones scan their own Wi-Fi and add nothing
+    localDialog(hsheet("hub", "Scan the Network", `<p>${ro ? "Tuya devices on the Wi-Fi this phone is on, listening for 8 seconds. To use one, ask the home's owner to add it and share it with you." : "Tuya devices announce themselves on your Wi-Fi every few seconds. The hub listens for 8 seconds."}</p><span class="aqua-progress wide indet" id="sc-bar"><span></span></span><div id="sc-res"></div>`, `<span class="left muted" id="sc-note">${ro ? "Listening on this phone…" : `Listening on ${esc(hubName())}…`}</span><button class="btn" id="sc-close">Close</button>`, true),
       (dl, close) => {
         $("#sc-close", dl).onclick = close;
-        hapi("/discover", {}).then((found) => {
+        (ro ? dapi("/scan", {}) : hapi("/discover", {})).then((found) => {
+          found = found || [];
           $("#sc-bar", dl).hidden = true;
           $("#sc-note", dl).textContent = `${plural(found.length, "device")} found`;
           $("#sc-res", dl).innerHTML = found.length ? `<table class="list"><thead><tr><th>IP address</th><th>Device ID</th><th>Protocol</th><th></th></tr></thead><tbody>
-            ${found.map((f, i) => `<tr><td>${esc(f.ip)}</td><td><code>${esc(f.gwId)}</code></td><td>${esc(f.version || "?")}</td><td>${f.configured ? `<span class="muted">Added</span>` : `<button class="btn" data-add="${i}">Add…</button>`}</td></tr>`).join("")}</tbody></table>`
+            ${found.map((f, i) => `<tr><td>${esc(f.ip)}</td><td><code>${esc(f.gwId)}</code></td><td>${esc(f.version || "?")}</td><td>${ro ? "" : f.configured ? `<span class="muted">Added</span>` : `<button class="btn" data-add="${i}">Add…</button>`}</td></tr>`).join("")}</tbody></table>`
             : `<p class="muted">No Tuya devices answered. Check that they are powered and on the same Wi-Fi as ${esc(hubName())}. Devices with newer firmware may only announce themselves on some networks.</p>`;
           $$("[data-add]", dl).forEach((b) => (b.onclick = () => {
             const f = found[+b.dataset.add]; close();
@@ -664,6 +696,11 @@ const Home = (() => {
 
   // ---------------- energy ----------------
   async function loadEnergy() {
+    if (member() && (H.energyDev === "all" || !dev(H.energyDev))) { // members see their own meters only
+      const m = devs().find((d) => has(d, "power_meter"));
+      if (!m) { H.energy = null; return; }
+      H.energyDev = m.id;
+    }
     try {
       H.energy = await hapi(`/energy/${encodeURIComponent(H.energyDev)}?range=${H.range}&buckets=${H.range === "24h" ? 96 : H.range === "7d" ? 84 : 90}`);
       H.insights = await hapi(`/energy/${encodeURIComponent(H.energyDev)}/insights`).catch(() => null);
@@ -680,12 +717,13 @@ const Home = (() => {
     const el = $("#page-h-energy");
     const meters = devs().filter((d) => has(d, "power_meter"));
     const e = H.energy;
+    if (member() && H.energyDev === "all") { const m = meters[0]; if (m) H.energyDev = m.id; }
     const name = H.energyDev === "all" ? "Whole Home" : (dev(H.energyDev) || {}).name || H.energyDev;
-    let h = offlineBanner() + `<div class="h-head">${mavIcon("energy", 64)}<div><h1>${esc(name)}</h1><p>Energy recorded by ${esc(hubName())}, one reading per minute.</p></div>
-      <div class="h-head-r"><select class="input" id="en-dev"><option value="all">Whole Home</option>${meters.map((d) => `<option value="${esc(d.id)}" ${H.energyDev === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select>
+    let h = offlineBanner() + `<div class="h-head">${mavIcon("energy", 64)}<div><h1>${esc(name)}</h1><p>${member() ? "Energy recorded by the home's hub, one reading per minute." : `Energy recorded by ${esc(hubName())}, one reading per minute.`}</p></div>
+      <div class="h-head-r"><select class="input" id="en-dev">${member() ? "" : `<option value="all">Whole Home</option>`}${meters.map((d) => `<option value="${esc(d.id)}" ${H.energyDev === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select>
       <div class="seg-ctl txt" role="radiogroup" aria-label="Range">${[["24h", "24 Hours"], ["7d", "7 Days"], ["30d", "30 Days"]].map(([k, l]) => `<button class="${H.range === k ? "on" : ""}" role="radio" aria-checked="${H.range === k}" data-range="${k}">${l}</button>`).join("")}</div></div></div>`;
     if (!meters.length) {
-      h += `<div class="h-empty">${mavIcon("energy", 72)}<div><b>No device measures power yet</b><p>Outlets with power metering appear here with their consumption, cost and peaks. Add one (a simulated outlet works too).</p><div class="h-empty-btns"><button class="btn" data-act="h:add">Add Device…</button></div></div></div>`;
+      h += `<div class="h-empty">${mavIcon("energy", 72)}<div><b>No device measures power yet</b><p>Outlets with power metering appear here with their consumption, cost and peaks.</p><div class="h-empty-btns admin-only"><button class="btn" data-act="h:add">Add Device…</button></div></div></div>`;
     } else if (!e) {
       h += `<p class="muted">Loading…</p>`;
     } else if (e.error) {
@@ -896,12 +934,15 @@ const Home = (() => {
   function renderRules() {
     const el = $("#page-h-rules");
     const rules = (H.st && H.st.rules) || [];
-    let h = offlineBanner() + `<div class="h-head">${mavIcon("rules", 64)}<div><h1>Automations</h1><p>Run by ${esc(hubName())}, even when this window is closed${activeHub() && !activeHub().local ? "" : " (while this PC is on)"}. Max on-time is also written into the device's own timer when it has one.</p></div>
-      <div class="h-head-r"><button class="btn primary" data-act="h:rule">New Rule…</button></div></div>`;
-    if (!rules.length) h += `<div class="h-empty">${mavIcon("rules", 72)}<div><b>No automations yet</b><p>Schedules turn devices on or off at a time of day. Max on-time turns an outlet off if it stays on too long: an iron, a heater, a charger.</p><div class="h-empty-btns"><button class="btn" data-act="h:rule">New Rule…</button></div></div></div>`;
-    else h += `<table class="list rules"><thead><tr><th style="width:60px">On</th><th>Name</th><th>Device</th><th>What it does</th><th style="width:90px"></th></tr></thead><tbody>
-      ${rules.map((r) => `<tr><td><input type="checkbox" data-en="${esc(r.id)}" ${r.enabled ? "checked" : ""} aria-label="Enable ${esc(r.name)}"></td><td>${esc(r.name)}</td><td>${esc((dev(r.device_id) || {}).name || r.device_id)}</td><td>${esc(ruleText(r))}</td>
-        <td><button class="btn" data-edit="${esc(r.id)}">Edit…</button></td></tr>`).join("")}</tbody></table>`;
+    let h = offlineBanner() + `<div class="h-head">${mavIcon("rules", 64)}<div><h1>Automations</h1><p>${member() ? `Run by the home's hub, ${esc(hubName())}.` : `Run by ${esc(hubName())}, even when this window is closed${activeHub() && !activeHub().local ? "" : " (while this PC is on)"}. Max on-time is also written into the device's own timer when it has one.`}</p></div>
+      ${member() ? "" : `<div class="h-head-r"><button class="btn primary" data-act="h:rule">New Rule…</button></div>`}</div>`;
+    const ro = member();
+    if (ro) h += `<p class="muted">The home's owner sets these up; they are shown here so you know what happens to your devices.</p>`;
+    if (!rules.length) h += ro ? `<div class="h-empty">${mavIcon("rules", 72)}<div><b>No automations for your devices</b><p>When the home's owner schedules one of your devices, it appears here.</p></div></div>`
+      : `<div class="h-empty">${mavIcon("rules", 72)}<div><b>No automations yet</b><p>Schedules turn devices on or off at a time of day. Max on-time turns an outlet off if it stays on too long: an iron, a heater, a charger.</p><div class="h-empty-btns"><button class="btn" data-act="h:rule">New Rule…</button></div></div></div>`;
+    else h += `<table class="list rules"><thead><tr><th style="width:60px">On</th><th>Name</th><th>Device</th><th>What it does</th>${ro ? "" : `<th style="width:90px"></th>`}</tr></thead><tbody>
+      ${rules.map((r) => `<tr><td>${ro ? (r.enabled ? icon("check", "status-ic") : "—") : `<input type="checkbox" data-en="${esc(r.id)}" ${r.enabled ? "checked" : ""} aria-label="Enable ${esc(r.name)}">`}</td><td>${esc(r.name)}</td><td>${esc((dev(r.device_id) || {}).name || r.device_id)}</td><td>${esc(ruleText(r))}</td>
+        ${ro ? "" : `<td><button class="btn" data-edit="${esc(r.id)}">Edit…</button></td>`}</tr>`).join("")}</tbody></table>`;
     el.innerHTML = h;
     bindOffline(el);
     $$("[data-en]", el).forEach((c) => (c.onchange = () => { const r = rules.find((x) => x.id === c.dataset.en); act(() => hapi("/rules", { ...r, enabled: c.checked }), "The rule could not be saved."); }));

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/jose00735/koriot/core/identity"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -20,7 +21,9 @@ import (
 
 type whoKey struct{}
 
-func withWho(ctx context.Context, w people.Who) context.Context { return context.WithValue(ctx, whoKey{}, w) }
+func withWho(ctx context.Context, w people.Who) context.Context {
+	return context.WithValue(ctx, whoKey{}, w)
+}
 
 // whoOf is the person behind a request (the owner when none: the hub token).
 func whoOf(r *http.Request) people.Who {
@@ -102,7 +105,14 @@ func (s *Server) rules(r *http.Request, rs []store.Rule) []store.Rule {
 	if whoOf(r).Owner() {
 		return rs
 	}
-	return []store.Rule{}
+	// members see (read only) the automations of the devices they were given
+	out := []store.Rule{}
+	for _, x := range rs {
+		if s.canSee(r, x.DeviceID) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // JoinLink is what the QR code holds.
@@ -191,7 +201,11 @@ func (s *Server) peopleRoutes(m *http.ServeMux) {
 			return
 		}
 		info := s.H.Info()
-		writeJSON(w, map[string]any{"hub": info.ID, "hub_name": info.Name, "token": ph.Token, "person": p.ID, "name": p.Name, "role": p.Role})
+		out := map[string]any{"hub": info.ID, "hub_name": info.Name, "home": s.H.Config().Home.Name, "token": ph.Token, "person": p.ID, "name": p.Name, "role": p.Role}
+		if s.HubKey != nil {
+			out["hub_key"] = identity.B64(s.HubKey()) // the phone seals its log captures to it
+		}
+		writeJSON(w, out)
 	})
 	// ---- the People screen (owner) ----
 	m.HandleFunc("GET /people", func(w http.ResponseWriter, r *http.Request) {

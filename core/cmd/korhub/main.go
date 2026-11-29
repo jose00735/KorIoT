@@ -14,6 +14,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	keys "github.com/jose00735/koriot/core/identity"
 	"log"
 	"net"
 	"net/http"
@@ -29,8 +30,8 @@ import (
 	"github.com/jose00735/koriot/core/actlog"
 	"github.com/jose00735/koriot/core/api"
 	"github.com/jose00735/koriot/core/bus"
-	"github.com/jose00735/koriot/core/people"
 	"github.com/jose00735/koriot/core/hub"
+	"github.com/jose00735/koriot/core/people"
 	"github.com/jose00735/koriot/core/plugin"
 	"github.com/jose00735/koriot/plugins"
 )
@@ -166,9 +167,14 @@ func main() {
 		hb = nil
 	}
 	_, port, _ := net.SplitHostPort(*addr)
+	hk, err := keys.LoadOrCreate(filepath.Join(*data, "hub-key.json"))
+	if err != nil {
+		log.Fatalf("hub key: %v", err)
+	}
 	srv := &api.Server{H: h, Token: id.Token, People: ppl, Guard: guard, Log: alog,
 		JoinAddr: func() string { return net.JoinHostPort(lanIP(), port) },
-		Bus:      func() *bus.HubBus { return hb }}
+		Bus:      func() *bus.HubBus { return hb },
+		HubKey:   hk.Public}
 	mux.Handle("/api/", http.StripPrefix("/api", srv.Handler()))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "KorIoT hub %s (%s) %s. Open it from the KorIoT app.\n", id.Name, id.ID, hub.Version)

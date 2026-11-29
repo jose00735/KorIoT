@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/jose00735/koriot/core/actlog"
 	"github.com/jose00735/koriot/core/bus"
+	"github.com/jose00735/koriot/core/identity"
 	"github.com/jose00735/koriot/core/people"
 	"io"
 	"net"
@@ -44,6 +45,9 @@ type Remote struct {
 	Member bool   `json:"member,omitempty"`
 	Person string `json:"person,omitempty"`
 	Role   string `json:"role,omitempty"`
+	// HubKey is that hub's public key: log captures are sealed to it.
+	HubKey identity.B64 `json:"hub_key,omitempty"`
+	Home   string       `json:"home,omitempty"` // the home's name, for members
 }
 
 type deskState struct {
@@ -81,6 +85,10 @@ type Manager struct {
 	standIn  bool      // leading while the main hub is away
 	upSince  time.Time // main hub answering continuously since
 	started  time.Time
+
+	hubKey *identity.SoftKey // this hub's own key (log captures are sealed to it)
+	ringMu sync.Mutex
+	ring   []string // recent log lines, for log captures
 }
 
 // New starts the local hub with data in dir.
@@ -124,6 +132,11 @@ func New(dir string, eng *labapp.Engine) (*Manager, error) {
 	}
 	h.Start()
 	m.Local = h
+	if k, err := identity.LoadOrCreate(filepath.Join(dir, "hub-key.json")); err == nil {
+		m.hubKey = k
+	} else {
+		m.log("warn", "hub key: "+err.Error())
+	}
 	m.people, _ = people.Open(dir)
 	if m.people == nil {
 		m.people, _ = people.Open(m.dir)
@@ -146,6 +159,12 @@ func New(dir string, eng *labapp.Engine) (*Manager, error) {
 }
 
 func (m *Manager) log(level, msg string) {
+	m.ringMu.Lock() // own lock: log is called with m.mu held
+	m.ring = append(m.ring, time.Now().Format("15:04:05")+" "+level+" "+msg)
+	if len(m.ring) > 400 {
+		m.ring = m.ring[len(m.ring)-300:]
+	}
+	m.ringMu.Unlock()
 	if m.eng != nil {
 		m.eng.Log("hub", level, msg)
 	}
@@ -527,5 +546,11 @@ func (m *Manager) apiServer(token string) *api.Server {
 			}
 			return ""
 		},
-		Bus: func() *bus.HubBus { m.mu.Lock(); defer m.mu.Unlock(); return m.bus }}
+		Bus: func() *bus.HubBus { m.mu.Lock(); defer m.mu.Unlock(); return m.bus },
+		HubKey: func() []byte {
+			if m.hubKey == nil {
+				return nil
+			}
+			return m.hubKey.Public()
+		}}
 }

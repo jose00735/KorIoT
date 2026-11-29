@@ -90,12 +90,13 @@ type Paired struct {
 	MAC  string `json:"mac"`
 }
 
-// PairedDevices lists the paired Bluetooth devices (on the phone, through the
-// app's bridge). Elsewhere it returns ErrNoBluetooth: type the address.
+// PairedDevices lists the Bluetooth devices this machine is paired with:
+// through the app's bridge on Android, Windows' Bluetooth API on a PC,
+// bluetoothctl on the Raspberry Pi.
 func PairedDevices(ctx context.Context) ([]Paired, error) {
 	addr := os.Getenv("KORIOT_BT_BRIDGE")
 	if addr == "" {
-		return nil, ErrNoBluetooth
+		return nativePaired(ctx)
 	}
 	c, _, rest, err := bridgeCall(ctx, addr, os.Getenv("KORIOT_BT_TOKEN"), "paired")
 	if err != nil {

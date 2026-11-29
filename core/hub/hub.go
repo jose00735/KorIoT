@@ -33,7 +33,7 @@ import (
 )
 
 // Version of the core.
-const Version = "0.14.0"
+const Version = "0.15.0"
 
 // Options configure a hub.
 type Options struct {
@@ -757,7 +757,13 @@ func NewID(prefix string) string {
 func Slug(name string) string {
 	var b strings.Builder
 	dash := false
+	plain := map[rune]rune{'á': 'a', 'à': 'a', 'â': 'a', 'ä': 'a', 'ã': 'a', 'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e',
+		'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i', 'ó': 'o', 'ò': 'o', 'ô': 'o', 'ö': 'o', 'õ': 'o',
+		'ú': 'u', 'ù': 'u', 'û': 'u', 'ü': 'u', 'ñ': 'n', 'ç': 'c'}
 	for _, r := range strings.ToLower(name) {
+		if p, ok := plain[r]; ok { // "Lámpara" → "lampara", "Baño" → "bano"
+			r = p
+		}
 		switch {
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
 			b.WriteRune(r)

@@ -36,6 +36,7 @@ import java.security.SecureRandom
 class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private lateinit var cover: TextView
+    private var rootView: FrameLayout? = null
     private val main = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("koriot", MODE_PRIVATE) }
 
@@ -72,6 +73,8 @@ class MainActivity : AppCompatActivity() {
             WindowInsetsCompat.CONSUMED
         }
         setContentView(root)
+        ViewCompat.requestApplyInsets(root)
+        rootView = root
         // notifications, and "Nearby devices" for Bluetooth speakers
         val ask = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= 33) ask += Manifest.permission.POST_NOTIFICATIONS
@@ -81,6 +84,12 @@ class MainActivity : AppCompatActivity() {
         KorService.start(this)
         joinLink = intent?.dataString?.takeIf { it.startsWith("koriot://join") }
         opened() // the fingerprint guards People, roles and permissions, not the app itself
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // back from the camera or another app: the status bar must not cover the toolbar
+        rootView?.let { ViewCompat.requestApplyInsets(it) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -137,6 +146,26 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface fun peerId(): String = Identity.peerId()
         @JavascriptInterface fun peerKey(): String = Identity.b64(Identity.peerPublic())
         @JavascriptInterface fun userKey(): String = Identity.userPublic()?.let { Identity.b64(it) } ?: ""
+        /** Saves a file in Downloads (a sealed log capture); answers where it went, or "" on failure. */
+        @JavascriptInterface fun saveDownload(name: String, b64: String, mime: String): String = try {
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            if (Build.VERSION.SDK_INT >= 29) {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Downloads.DISPLAY_NAME, safe)
+                    put(android.provider.MediaStore.Downloads.MIME_TYPE, mime.ifBlank { "application/octet-stream" })
+                }
+                val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("no Downloads")
+                contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+                "Downloads/$safe"
+            } else {
+                val dir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)!!
+                java.io.File(dir, safe).writeBytes(bytes)
+                java.io.File(dir, safe).absolutePath
+            }
+        } catch (e: Exception) { "" }
+
         @JavascriptInterface fun deviceName(): String =
             (Build.MODEL.takeIf { it.startsWith(Build.MANUFACTURER, true) } ?: "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}").take(40)
         /** Opens the camera to scan an invite QR code. */

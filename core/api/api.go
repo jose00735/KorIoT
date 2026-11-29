@@ -38,6 +38,8 @@ type Server struct {
 	JoinAddr func() string
 	// Bus is the hub's message bus, when it runs.
 	Bus func() *bus.HubBus
+	// HubKey is the hub's public key (P-256): phones seal their log captures to it.
+	HubKey func() []byte
 }
 
 // Handler returns the routes, relative to wherever it is mounted.
@@ -80,7 +82,7 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, map[string]any{"devices": []any{}, "error": err.Error()})
 			return
 		}
-		writeJSON(w, map[string]any{"devices": ds})
+		writeJSON(w, map[string]any{"devices": BluetoothMatches(ds, s.H.Plugins(), s.H.Config().Devices)})
 	})
 	m.HandleFunc("POST /discover", func(w http.ResponseWriter, r *http.Request) {
 		found, err := s.H.Discover(r.Context())

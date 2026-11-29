@@ -3,9 +3,13 @@
 package samsungspp
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
+	"os/exec"
+	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -99,4 +103,35 @@ func nativeDial(ctx context.Context, mac string, channel int) (io.ReadWriteClose
 		}
 		return r, nil
 	}
+}
+
+// nativePaired asks BlueZ (bluetoothctl) for the paired devices.
+func nativePaired(ctx context.Context) ([]Paired, error) {
+	out, err := exec.CommandContext(ctx, "bluetoothctl", "devices", "Paired").Output()
+	if err != nil || len(bytes.TrimSpace(out)) == 0 {
+		out, err = exec.CommandContext(ctx, "bluetoothctl", "paired-devices").Output()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w (bluetoothctl: %v)", ErrNoBluetooth, err)
+	}
+	return parseBluetoothctl(out), nil
+}
+
+// parseBluetoothctl reads lines like "Device 84:D3:52:1A:51:DF [AV] Samsung MX-T50".
+func parseBluetoothctl(out []byte) []Paired {
+	var ps []Paired
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		f := strings.SplitN(strings.TrimSpace(sc.Text()), " ", 3)
+		if len(f) >= 2 && f[0] == "Device" {
+			if _, err := ParseMAC(f[1]); err == nil {
+				p := Paired{MAC: strings.ToUpper(f[1])}
+				if len(f) == 3 {
+					p.Name = f[2]
+				}
+				ps = append(ps, p)
+			}
+		}
+	}
+	return ps
 }

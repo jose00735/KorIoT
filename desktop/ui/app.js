@@ -60,18 +60,33 @@ const vm = () => S.snap.vm || { state: "off" };
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 
 // ---------------- boot ----------------
+// What this app is for, decided by the Setup Assistant:
+//   pc     — the hub on the PC: everything, the Lab included
+//   hub    — the hub on a phone or the Pi: everything but the Lab
+//   member — a family member, tenant or guest: only what the home shares
+function setProfile(p) {
+  S.profile = p;
+  document.body.classList.remove("prof-pc", "prof-hub", "prof-member");
+  document.body.classList.add("prof-" + p);
+  if (p !== "pc") S.section = "home";
+}
+
 async function boot() {
   S.snap = await api("/api/state");
   // the Android app and the Pi show Home only: the Lab lives on the PC
   if (S.snap.shell) {
     S.section = "home";
     document.body.classList.add("shell-" + S.snap.shell);
-    if (window.KorAndroid && KorAndroid.userName) {
-      const n = KorAndroid.userName();
-      if (n) setTimeout(() => setStatus("Hola, " + n), 400);
-      else setTimeout(askName, 300);
-    }
   }
+  let su = null;
+  try { su = await api("/api/desk/setup"); } catch { /* older hub */ }
+  setProfile(su && (su.member || (su.setup && su.setup.profile === "member")) ? "member" : S.snap.shell ? "hub" : "pc");
+  if (window.I18n) I18n.set(su && su.setup && su.setup.done ? su.setup.lang : (S.profile === "member" ? "es" : "en"));
+  if (su && su.setup && !su.setup.done && window.SetupAssistant) {
+    SetupAssistant.show(su); // reloads the page when done
+    return;
+  }
+  if (su && su.setup && su.setup.name) setTimeout(() => setStatus((window.I18n && I18n.lang === "es" ? "Hola, " : "Hello, ") + su.setup.name), 400);
   for (const l of S.snap.logs || []) appendLog(l, false);
   S.sessions = (await api("/api/sessions").catch(() => [])) || [];
   renderAll();
@@ -237,7 +252,7 @@ async function doAct(name, el) {
     case "power-off": return act(() => api("/api/vm/off", {}), "The virtual machine could not power off.");
     case "setup": return act(() => api("/api/run", { setup: true }), "The setup could not start.");
     case "cancel": return act(() => api("/api/cancel", {}));
-    case "terminal": return toggleTerm();
+    case "terminal": return S.profile === "pc" ? toggleTerm() : undefined;
     case "settings": return settingsDialog();
     case "jadx": return act(() => api("/api/vm/jadx", {}), "jadx could not open the app.");
     case "open-captures": return act(() => api("/api/open", { what: "captures" }));
@@ -760,7 +775,7 @@ $("#q-input").addEventListener("keydown", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   const inField = e.target.matches("input, textarea, select") && e.target.id !== "q-input";
-  if ((e.key === "`" || e.code === "Backquote") && !e.altKey && !e.metaKey) {
+  if ((e.key === "`" || e.code === "Backquote") && !e.altKey && !e.metaKey && S.profile === "pc") {
     if (e.ctrlKey || (!inField && (e.target.id !== "q-input" || !e.target.value))) { e.preventDefault(); toggleTerm(); return; }
   }
   if (e.key === "Escape") {

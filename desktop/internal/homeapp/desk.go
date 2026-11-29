@@ -42,7 +42,7 @@ func (m *Manager) DeskHandler() http.Handler {
 			fail(w, err)
 			return
 		}
-		writeJSON(w, map[string]any{"id": rem.ID, "name": rem.Name, "role": rem.Role})
+		writeJSON(w, map[string]any{"id": rem.ID, "name": rem.Name, "home": rem.Home, "role": rem.Role})
 	})
 	mux.HandleFunc("GET /hubs/share", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, m.ShareState())
@@ -150,6 +150,7 @@ func (m *Manager) DeskHandler() http.Handler {
 		}
 		writeJSON(w, map[string]any{"path": path, "bytes": n})
 	})
+	m.setupRoutes(mux)
 	return mux
 }
 

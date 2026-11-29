@@ -143,3 +143,59 @@ func nativeDial(ctx context.Context, mac string, channel int) (io.ReadWriteClose
 	}
 	return w, nil
 }
+
+// Paired devices from Windows' Bluetooth API (bthprops.cpl).
+var (
+	bth        = syscall.NewLazyDLL("bthprops.cpl")
+	pFindFirst = bth.NewProc("BluetoothFindFirstDevice")
+	pFindNext  = bth.NewProc("BluetoothFindNextDevice")
+	pFindClose = bth.NewProc("BluetoothFindDeviceClose")
+)
+
+func nativePaired(ctx context.Context) ([]Paired, error) {
+	if err := bth.Load(); err != nil {
+		return nil, fmt.Errorf("%w (%v)", ErrNoBluetooth, err)
+	}
+	// BLUETOOTH_DEVICE_SEARCH_PARAMS (32 bytes on 32- and 64-bit Windows): dwSize, fReturnAuthenticated,
+	// fReturnRemembered, fReturnUnknown, fReturnConnected, fIssueInquiry, cTimeoutMultiplier, hRadio
+	var sp [32]byte
+	binary.LittleEndian.PutUint32(sp[0:], uint32(len(sp)))
+	binary.LittleEndian.PutUint32(sp[4:], 1)  // authenticated (paired)
+	binary.LittleEndian.PutUint32(sp[8:], 1)  // remembered
+	binary.LittleEndian.PutUint32(sp[16:], 1) // connected
+	// BLUETOOTH_DEVICE_INFO: dwSize, Address (at 8), class, connected, remembered,
+	// authenticated, two SYSTEMTIMEs, then szName (WCHAR[248]) at 64
+	var info [560]byte
+	binary.LittleEndian.PutUint32(info[0:], uint32(len(info)))
+	h, _, e := pFindFirst.Call(uintptr(unsafe.Pointer(&sp[0])), uintptr(unsafe.Pointer(&info[0])))
+	if h == 0 {
+		if errno, ok := e.(syscall.Errno); ok && errno == 259 { // ERROR_NO_MORE_ITEMS
+			return []Paired{}, nil
+		}
+		return nil, fmt.Errorf("%w (%v: is there a Bluetooth adapter on this PC?)", ErrNoBluetooth, e)
+	}
+	defer pFindClose.Call(h)
+	var out []Paired
+	for {
+		addr := binary.LittleEndian.Uint64(info[8:])
+		name := make([]uint16, 0, 248)
+		for i := 64; i+1 < len(info); i += 2 {
+			c := binary.LittleEndian.Uint16(info[i:])
+			if c == 0 {
+				break
+			}
+			name = append(name, c)
+		}
+		out = append(out, Paired{Name: syscall.UTF16ToString(name), MAC: fmt.Sprintf("%02X:%02X:%02X:%02X:%02X:%02X",
+			byte(addr>>40), byte(addr>>32), byte(addr>>24), byte(addr>>16), byte(addr>>8), byte(addr))})
+		info = [560]byte{}
+		binary.LittleEndian.PutUint32(info[0:], uint32(len(info)))
+		if ok, _, _ := pFindNext.Call(h, uintptr(unsafe.Pointer(&info[0]))); ok == 0 {
+			break
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return out, nil
+}

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/jose00735/koriot/core/identity"
 	"net"
 	"net/http"
 	"net/url"
@@ -218,7 +219,8 @@ func (m *Manager) Join(ctx context.Context, link, phoneName, peerKey string) (Re
 		return r, err
 	}
 	var out struct {
-		Hub, Token, Person, Name, Role string
+		Hub, Token, Person, Name, Role, Home string
+		HubKey                               identity.B64 `json:"hub_key"`
 	}
 	body, _ := json.Marshal(map[string]string{"code": code, "phone": phoneName, "peer_key": peerKey})
 	c, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -226,7 +228,7 @@ func (m *Manager) Join(ctx context.Context, link, phoneName, peerKey string) (Re
 	if err := remoteCall(c, r, "POST", "/join", bytes.NewReader(body), &out); err != nil {
 		return r, fmt.Errorf("couldn't join %s: %w", r.Name, err)
 	}
-	r.Token, r.Member, r.Person, r.Role = out.Token, out.Role != "owner", out.Person, out.Role
+	r.Token, r.Member, r.Person, r.Role, r.HubKey, r.Home = out.Token, out.Role != "owner", out.Person, out.Role, out.HubKey, out.Home
 	if r, err = m.Pair(ctx, r); err != nil {
 		return r, err
 	}

@@ -182,7 +182,7 @@
   }
   function toggle() { C.open ? close() : open(); }
   function toolbar() { document.querySelectorAll('[data-act="console"]').forEach((b) => b.classList.toggle("on", C.open)); }
-  function layout() { el("cn-split").style.gridTemplateColumns = `${C.split}fr 5px ${1 - C.split}fr`; }
+  function layout() { el("cn-split").style.gridTemplateColumns = document.body.classList.contains("shell-phone") ? "" : `${C.split}fr 5px ${1 - C.split}fr`; }
 
   function wire() {
     el("cn-close").onclick = close;
@@ -238,7 +238,7 @@
       div.onpointerup = () => { div.onpointermove = null; try { localStorage.setItem("koriot.console.split", C.split); } catch { /* none */ } };
     };
     document.addEventListener("keydown", (ev) => {
-      if ((ev.code === "Backquote" && ev.ctrlKey && ev.shiftKey) || ev.key === "F2") { ev.preventDefault(); toggle(); return; }
+      if (((ev.code === "Backquote" && ev.ctrlKey && ev.shiftKey) || ev.key === "F2") && !document.body.classList.contains("prof-member")) { ev.preventDefault(); toggle(); return; }
       if (ev.key === "Escape" && C.open && !document.querySelector(".sheet")) close();
     }, true);
     setInterval(() => { if (C.open && C.status.recording) renderStatus(); }, 1000);

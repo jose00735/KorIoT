@@ -393,6 +393,9 @@ func (s *Server) phoneRoutes() {
 	if shell == "" {
 		shell = "phone"
 	}
+	if shell == "pcdev" { // korphone -shell pc: the PC's interface, for development
+		shell = ""
+	}
 	s.mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"stages": []any{}, "running": "", "settings": map[string]any{}, "prompts": []any{},
 			"procs": map[string]any{}, "vm": map[string]any{"state": "off"}, "capture": nil, "paths": map[string]any{},

@@ -1,19 +1,23 @@
 package homeapp
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jose00735/koriot/core/api"
 	"github.com/jose00735/koriot/core/grants"
-	"github.com/jose00735/koriot/core/store"
 	"github.com/jose00735/koriot/core/hub"
 	"github.com/jose00735/koriot/core/plugin"
+	"github.com/jose00735/koriot/core/store"
 	"github.com/jose00735/koriot/plugins"
 )
 
@@ -121,7 +125,9 @@ func TestJoinWithInvite(t *testing.T) {
 	u, _ := url.Parse(srv.URL)
 	in, _ := pc.people.NewInvite("", "Ana", "member")
 	link := "koriot://join?" + url.Values{"hub": {pc.Local.Info().ID}, "name": {"PC"}, "addr": {u.Host}, "inv": {in.Code}}.Encode()
-	phone, _ := New(t.TempDir(), nil)
+	pdir := t.TempDir() // the phone has its own hub id (both run on this machine here)
+	os.WriteFile(filepath.Join(pdir, "desktop.json"), []byte(`{"local_id":"ph-test"}`), 0o600)
+	phone, _ := New(pdir, nil)
 	defer phone.Stop()
 	rem, err := phone.Join(context.Background(), link, "Ana's Redmi", "")
 	if err != nil || !rem.Member {
@@ -145,5 +151,47 @@ func TestJoinWithInvite(t *testing.T) {
 	}
 	if _, err := phone.Join(context.Background(), link, "again", ""); err == nil {
 		t.Fatal("an invite worked twice")
+	}
+	// a log capture sealed on the phone opens only on the PC
+	if len(rem.HubKey) == 0 {
+		t.Fatal("no hub key from the join")
+	}
+	call := func(m *Manager, method, path string, body any, out any) int {
+		data, _ := json.Marshal(body)
+		rec := httptest.NewRecorder()
+		m.DeskHandler().ServeHTTP(rec, httptest.NewRequest(method, path, bytes.NewReader(data)))
+		if out != nil {
+			json.Unmarshal(rec.Body.Bytes(), out)
+		}
+		return rec.Code
+	}
+	var sealed struct{ Name, B64 string }
+	if c := call(phone, "POST", "/logs/seal", map[string]string{"data": `{"events":[1,2,3]}`}, &sealed); c != 200 || sealed.B64 == "" {
+		t.Fatalf("seal: %d %+v %+v", c, sealed, phone.DeskState())
+	}
+	if bytes.Contains([]byte(sealed.B64), []byte("events")) {
+		t.Fatal("not sealed")
+	}
+	if c := call(phone, "POST", "/logs/open", sealed, nil); c == 200 {
+		t.Fatal("the phone opened its own capture")
+	}
+	var opened struct {
+		Person string
+		Data   json.RawMessage
+	}
+	if c := call(pc, "POST", "/logs/open", sealed, &opened); c != 200 || string(opened.Data) != `{"events":[1,2,3]}` || opened.Person != ana.ID {
+		t.Fatalf("open: %d %+v", c, opened)
+	}
+	// setup, then leaving the home
+	if c := call(phone, "PUT", "/setup", map[string]string{"lang": "es", "profile": "member", "name": "Ana"}, nil); c != 200 {
+		t.Fatal("setup", c)
+	}
+	var st2 struct{ Setup Setup }
+	call(phone, "GET", "/setup", nil, &st2)
+	if !st2.Setup.Done || st2.Setup.Lang != "es" {
+		t.Fatalf("%+v", st2)
+	}
+	if c := call(phone, "POST", "/leave", map[string]string{}, nil); c != 200 || phone.DeskState().Active != "local" || len(phone.snapshot().Remotes) != 0 || phone.SetupState()["setup"].(Setup).Done {
+		t.Fatalf("leave %d %+v", c, phone.DeskState())
 	}
 }

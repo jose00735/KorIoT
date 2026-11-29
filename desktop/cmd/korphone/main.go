@@ -33,6 +33,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8710", "where the app's WebView connects")
 	token := flag.String("token", "", "session token chosen by the app")
 	dns := flag.String("dns", "", "DNS servers from Android, comma separated (ip or ip:port)")
+	shell := flag.String("shell", "phone", "which app this is: phone, or pc to try the PC's interface (development)")
 	flag.Parse()
 	if *data == "" {
 		log.Fatal("-data is required")
@@ -41,7 +42,11 @@ func main() {
 	if *dns != "" {
 		useDNS(strings.Split(*dns, ","))
 	}
-	os.Setenv("KORIOT_SHELL", "phone")
+	if *shell == "pc" {
+		os.Setenv("KORIOT_SHELL", "pcdev")
+	} else {
+		os.Setenv("KORIOT_SHELL", "phone")
+	}
 	home, err := homeapp.New(filepath.Join(*data, "home"), nil)
 	if err != nil {
 		log.Fatal(err)
