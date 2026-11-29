@@ -62,6 +62,41 @@ def redact(obj, enabled: bool):
     return obj
 
 
+PASSWORD_KEY = re.compile(r"^(pass(word|wd)?|pwd|new_?pass(word)?|old_?pass(word)?|user_?pass(word)?)$", re.I)
+PASSWORD_IN_TEXT = re.compile(r"""["']?(?:password|passwd|pwd)["']?\s*[:=]\s*["']?([^"'&,}\s]{4,})""", re.I)
+
+
+def find_passwords(obj, found: set, depth: int = 0) -> None:
+    """Collect password values wherever they appear: under a password key,
+    inside JSON text (e.g. a cipher's plaintext), or as password=... text."""
+    if depth > 12:
+        return
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if PASSWORD_KEY.match(str(k)) and isinstance(v, (str, int)) and len(str(v)) >= 4:
+                found.add(str(v))
+            find_passwords(v, found, depth + 1)
+    elif isinstance(obj, list):
+        for v in obj:
+            find_passwords(v, found, depth + 1)
+    elif isinstance(obj, str) and len(obj) >= 4:
+        inner = try_json(obj)
+        if inner is not None:
+            find_passwords(inner, found, depth + 1)
+        for m in PASSWORD_IN_TEXT.finditer(obj):
+            found.add(m.group(1))
+
+
+def scrub(text: str, secrets: set) -> str:
+    """Mask every occurrence of the collected password values (raw and
+    JSON-escaped), wherever they ended up in the report."""
+    for v in sorted(secrets, key=len, reverse=True):
+        for form in {v, json.dumps(v, ensure_ascii=False)[1:-1], json.dumps(v)[1:-1]}:
+            if form:
+                text = text.replace(form, red(v))
+    return text
+
+
 def try_json(text):
     if not isinstance(text, str):
         return None
@@ -206,6 +241,10 @@ def main() -> None:
                     ev["tuya"] = hint
             events.append(ev)
     events.sort(key=lambda e: e.get("ts") or 0)
+    passwords: set = set()
+    if redact_on:
+        find_passwords(frida_all, passwords)
+        find_passwords(events, passwords)
 
     # timeline: tag i is active from its ts until the next tag/stop
     windows = []
@@ -264,7 +303,7 @@ def main() -> None:
         "app_checks": appchecks[:300],
         "hooks_failed": [{"name": e.get("name"), "error": str(e.get("error", ""))[:200]} for e in hooks_failed],
     }
-    (sess / "capture-report.json").write_text(json.dumps(report, indent=1, ensure_ascii=False, default=str),
+    (sess / "capture-report.json").write_text(scrub(json.dumps(report, indent=1, ensure_ascii=False, default=str), passwords),
                                               encoding="utf-8")
 
     md = [f"# Capture report: {sess.name}", "",
@@ -318,7 +357,7 @@ def main() -> None:
         md += ["## Frida hooks that didn't attach", ""]
         md += [f"- `{e.get('name')}`: {str(e.get('error', '')).splitlines()[0][:140]}" for e in hooks_failed]
         md.append("")
-    (sess / "capture-report.md").write_text("\n".join(md), encoding="utf-8")
+    (sess / "capture-report.md").write_text(scrub("\n".join(md), passwords), encoding="utf-8")
     print(f"wrote {sess / 'capture-report.json'} and capture-report.md "
           f"({len(windows)} tags, {len(events)} events, {sum(len(v) for v in differentials.values())} differentials)")
 

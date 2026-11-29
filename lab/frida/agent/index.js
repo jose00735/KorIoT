@@ -37,12 +37,12 @@ function utf8(bytes) {
   }
 }
 
-function stack() {
+function stack(depth = 8) {
   if (!cfg.stacks) return undefined;
   try {
     const Log = Java.use("android.util.Log");
     const Ex = Java.use("java.lang.Exception");
-    return Log.getStackTraceString(Ex.$new()).split("\n").slice(2, 10).map((l) => l.trim());
+    return Log.getStackTraceString(Ex.$new()).split("\n").slice(2, 2 + depth).map((l) => l.trim());
   } catch (_) {
     return undefined;
   }
@@ -87,6 +87,7 @@ function unpin() {
       CP["check$okhttp"].implementation = function () {};
     } catch (_) {}
   });
+  appTrustManagers();
   // Last resort only: swapping the app's trust manager for a bare one breaks
   // OkHttp's certificate checks (it can't rebuild the chain without Android's
   // own trust manager), which makes every request of Thing/Tuya apps fail.
@@ -462,16 +463,91 @@ function thingPinner(f) {
 }
 
 // Network failures inside the app, with where they came from.
+// Apps that pin inside their own X509TrustManager (eWeLink: "server's pinner
+// is not equals to client's pinner") fail during the TLS handshake, before
+// OkHttp's CertificatePinner ever runs. Android's own trust manager is
+// already patched above; for any other trust manager the check still runs,
+// but a failure is logged as "pinning skipped" and the connection goes on.
+function appTrustManagers() {
+  const own = (name) => /^(com\.android\.org\.conscrypt|org\.conscrypt|android\.|java\.|javax\.|sun\.)/.test(name);
+  const told = new Set();
+  const skipped = (where, cls, e) => {
+    const key = where + "|" + cls;
+    if (told.has(key)) return;
+    told.add(key);
+    emit({ type: "appcheck", what: "pinning skipped", name: cls, arg: where + ": " + String(e && e.message ? e.message : e).slice(0, 300) });
+  };
+  // Every handshake goes through here, whatever trust manager the app made.
+  tryHook("Conscrypt Platform.checkServerTrusted (app trust managers)", () => {
+    const P = Java.use("com.android.org.conscrypt.Platform");
+    const os = P.checkServerTrusted.overloads;
+    if (!os.length) throw new Error("no overloads");
+    for (const o of os) {
+      o.implementation = function () {
+        let cls = "?";
+        try { cls = String(arguments[0].getClass().getName()); } catch (_) {}
+        try {
+          return o.apply(this, arguments);
+        } catch (e) {
+          if (own(cls) && cls.indexOf("TrustManagerImpl") >= 0) throw e;
+          skipped("handshake", cls, e);
+        }
+      };
+    }
+  });
+  // Belt and braces (other TLS stacks, older Androids): patch the app's
+  // trust manager classes themselves when they're handed to SSLContext.init.
+  const patched = new Set();
+  const patch = (tm) => {
+    let k = tm.getClass();
+    while (k) {
+      const name = String(k.getName());
+      if (own(name) || patched.has(name)) break;
+      patched.add(name);
+      try {
+        const C = Java.ClassFactory.get(k.getClassLoader()).use(name);
+        const ArrayList = Java.use("java.util.ArrayList");
+        const Arrays = Java.use("java.util.Arrays");
+        for (const o of (C.checkServerTrusted ? C.checkServerTrusted.overloads : [])) {
+          const list = o.returnType && /List/.test(o.returnType.className || "");
+          o.implementation = function () {
+            try {
+              return o.apply(this, arguments);
+            } catch (e) {
+              skipped("trust manager", name, e);
+              return list ? ArrayList.$new(Arrays.asList(arguments[0])) : undefined;
+            }
+          };
+        }
+        emit({ type: "hook", ok: true, name: "trust manager " + name });
+      } catch (e) {
+        emit({ type: "hook", ok: false, name: "trust manager " + name, error: String(e) });
+      }
+      k = k.getSuperclass();
+    }
+  };
+  tryHook("SSLContext.init (app trust managers)", () => {
+    const SSLContext = Java.use("javax.net.ssl.SSLContext");
+    const init = SSLContext.init.overload(
+      "[Ljavax.net.ssl.KeyManager;", "[Ljavax.net.ssl.TrustManager;", "java.security.SecureRandom");
+    init.implementation = function (km, tms, sr) {
+      if (tms) for (let i = 0; i < tms.length; i++) { try { if (tms[i]) patch(tms[i]); } catch (_) {} }
+      return init.call(this, km, tms, sr);
+    };
+  });
+}
+
 function netErrors() {
   const classes = ["javax.net.ssl.SSLPeerUnverifiedException", "javax.net.ssl.SSLHandshakeException",
-    "java.net.UnknownHostException", "java.net.ConnectException", "java.net.SocketTimeoutException"];
+    "java.net.UnknownHostException", "java.net.ConnectException", "java.net.SocketTimeoutException",
+    "java.security.cert.CertificateException"];
   for (const cls of classes) {
     tryHook(cls.split(".").pop() + " (trace)", () => {
       const E = Java.use(cls);
       for (const o of E.$init.overloads) {
         o.implementation = function () {
           emit({ type: "appcheck", what: "network error", name: cls.split(".").pop(),
-            arg: arguments.length ? String(arguments[0]).slice(0, 300) : "", stack: stack() });
+            arg: arguments.length ? String(arguments[0]).slice(0, 300) : "", stack: stack(cls.indexOf("Certificate") >= 0 ? 30 : 8) });
           return o.apply(this, arguments);
         };
       }
