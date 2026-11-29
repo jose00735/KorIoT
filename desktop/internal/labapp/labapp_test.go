@@ -92,3 +92,15 @@ func TestWireGuardTunnelName(t *testing.T) {
 		t.Fatalf("WireGuard for Android rejects tunnel name %q", name)
 	}
 }
+
+func TestNeedsARM(t *testing.T) {
+	if !needsARM([]string{"base.apk", "split_config.arm64_v8a.apk"}) {
+		t.Error("arm64-only split set should need ARM")
+	}
+	if needsARM([]string{"base.apk", "split_config.arm64_v8a.apk", "split_config.x86_64.apk"}) {
+		t.Error("set with an x86_64 split does not need ARM")
+	}
+	if needsARM([]string{"base.apk"}) {
+		t.Error("a single base.apk is not known to be ARM-only")
+	}
+}

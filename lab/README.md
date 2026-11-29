@@ -22,7 +22,7 @@ Only test with your own devices and your own accounts.
 4. Build the Frida agent: `cd lab/frida/agent && npm install && npm run build`
 5. Create and prepare the emulator:
    ```powershell
-   python lab/labctl.py avd-create     # Android 13, Google APIs (rootable, no Play Store)
+   python lab/labctl.py avd-create     # Android 11, Google APIs (rootable, no Play Store)
    python lab/labctl.py start          # keep this terminal open
    python lab/labctl.py prepare        # root + mitmproxy CA as a *system* certificate
    python lab/labctl.py frida-server
@@ -30,7 +30,7 @@ Only test with your own devices and your own accounts.
 6. Install the vendor apps. Google APIs images have no Play Store, so copy the APKs from your phone: `python lab/labctl.py --serial <phone> pull-apk com.smart.vta`, then `python lab/labctl.py install lab/captures/apks/com.smart.vta/*.apk`.
 7. Install the **WireGuard** Android app in the emulator, so *all* traffic (HTTPS, MQTT, raw TCP/UDP) goes through mitmproxy, not just HTTP.
 
-Why Android 13: from Android 14 the system CAs live in an APEX module and cannot be replaced by remounting `/system`. The x86_64 image runs ARM-only apps through binary translation. Java hooks work there; native (`.so`) hooks may not. When the app's crypto is native (`--native` lists candidates), repeat that capture on a rooted arm64 phone.
+Why Android 11: vendor IoT apps usually ship only ARM (arm64) native code. Google's Android 11 Google APIs x86_64 image translates ARM code, so those apps install and run; the newer x86 images used here do not (installing fails with INSTALL_FAILED_NO_MATCHING_ABIS). Android 11 also still lets the mitmproxy CA be installed as a system certificate (Android 14+ moved CAs into an APEX module). Java hooks work under translation; native (`.so`) hooks may not. When the app's crypto is native (`--native` lists candidates), repeat that capture on a rooted arm64 phone.
 
 ## A capture session
 

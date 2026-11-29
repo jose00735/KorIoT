@@ -291,7 +291,7 @@ function renderVM() {
   const s = S.snap, set = s.settings, v = vm(), fl = s.flags || {};
   const on = v.state !== "off";
   const rows = [
-    ["Android image", statusVal("sdk", "Android 13 · Google APIs · x86_64", "Not downloaded")],
+    ["Android image", statusVal("sdk", "Android 11 · Google APIs · x86_64", "Not downloaded")],
     ["Memory", esc(((set.ram_mb || 4096) / 1024).toFixed(set.ram_mb % 1024 ? 1 : 0) + " GB")],
     ["Root & system CA", statusVal("root", "mitmproxy CA trusted", "Not yet")],
     ["Frida server", statusVal("frida", fl.frida ? "frida " + fl.frida : "Installed", "Not installed")],
@@ -301,7 +301,7 @@ function renderVM() {
   ];
   $("#page-vm").innerHTML = `<div class="vm-wrap">
     <div>
-      <div class="vm-head">${mavIcon("avd", 88)}<div><h1>koriot-lab</h1><p>Android 13 virtual device for intercepting vendor IoT apps</p></div></div>
+      <div class="vm-head">${mavIcon("avd", 88)}<div><h1>koriot-lab</h1><p>Android 11 virtual device for intercepting vendor IoT apps</p></div></div>
       <div class="vm-buttons">
         ${on ? `<button class="btn" data-act="power-off">${icon("stop")}Power Off</button>` : `<button class="btn primary" data-act="power-on">${icon("play")}Power On</button>`}
         <button class="btn" data-act="run:app">Install Vendor App…</button>

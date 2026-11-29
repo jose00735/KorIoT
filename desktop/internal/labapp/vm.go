@@ -14,7 +14,15 @@ import (
 )
 
 const avdName = "koriot-lab"
-const systemImage = "system-images;android-33;google_apis;x86_64"
+
+// Android 11 Google APIs x86_64: the newest x86 image line Google ships with
+// ARM-to-x86 translation, which vendor apps that only contain arm64 native code
+// (VTA+/Tuya, eWeLink…) need. It is also rootable and still lets the mitmproxy CA
+// be installed into /system (Android 14+ moved CAs into an APEX module).
+const systemImage = "system-images;android-30;google_apis;x86_64"
+
+// imageDir is systemImage as the AVD config writes it (image.sysdir.1).
+var imageDir = "system-images/android-30/google_apis/x86_64/"
 
 // VMState is the emulator as the UI shows it.
 type VMState struct {

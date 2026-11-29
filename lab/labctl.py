@@ -5,7 +5,7 @@ Cross-platform (Windows PowerShell, Linux, macOS). Needs the Android SDK
 (cmdline-tools, platform-tools, emulator) with ANDROID_HOME set, plus
 `pip install -r lab/requirements.txt`.
 
-  python lab/labctl.py avd-create              # Android 13 Google APIs x86_64 image (rootable)
+  python lab/labctl.py avd-create              # Android 11 Google APIs x86_64 image (rootable)
   python lab/labctl.py start                   # boot the emulator with a writable /system
   python lab/labctl.py prepare                 # adb root, disable verity, install mitmproxy CA as system CA
   python lab/labctl.py frida-server            # download the matching frida-server and run it
@@ -35,7 +35,7 @@ from pathlib import Path
 
 LAB = Path(__file__).resolve().parent
 AVD = "koriot-lab"
-IMAGE = "system-images;android-33;google_apis;x86_64"
+IMAGE = "system-images;android-30;google_apis;x86_64"
 
 
 def sdk_tool(*parts: str) -> str:
@@ -130,7 +130,7 @@ def cmd_prepare(a) -> None:
     print(f"installed mitmproxy CA as system cert {name}; rebooting")
     adb("reboot", serial=s)
     wait_boot(s)
-    print("ready. Android 13 trusts the mitmproxy CA system-wide.")
+    print("ready. Android 11 trusts the mitmproxy CA system-wide.")
 
 
 def cmd_frida_server(a) -> None:

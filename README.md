@@ -20,7 +20,7 @@ Install **KorIoT Lab** (see [`desktop/README.md`](desktop/README.md)), press **S
 Prefer the command line? [`lab/README.md`](lab/README.md): one-time setup, then:
 
 ```powershell
-python lab\labctl.py start                 # emulator (Android 13, rooted, mitmproxy CA installed)
+python lab\labctl.py start                 # emulator (Android 11, rooted, mitmproxy CA installed)
 .\lab\start-session.ps1 -Name vta-bulb -Package com.smart.vta
 # tag actions at http://127.0.0.1:8765 while using the app, then:
 python lab\tools\build_report.py lab\captures\<date>-vta-bulb --app com.smart.vta

@@ -30,23 +30,25 @@ func (e *Engine) recipe() []*Stage {
 			Summary: "Downloads a private Eclipse Temurin 17 JRE (needed by the Android SDK tools).",
 			run:     stageJava, check: func(e *Engine) bool { return exists(e.paths.Java()) }},
 		{ID: "sdk", Title: "Android SDK", Group: "setup",
-			Summary: "Researches and downloads the SDK command-line tools, shows you Google's SDK terms, then installs adb, the emulator and the Android 13 image.",
+			Summary: "Researches and downloads the SDK command-line tools, shows you Google's SDK terms, then installs adb, the emulator and the Android 11 image.",
 			run:     stageSDK, check: sdkReady},
 		{ID: "avd", Title: "Emulator", Group: "setup",
-			Summary: "Creates the koriot-lab Android 13 virtual device and checks hardware acceleration.",
-			run:     stageAVD, check: func(e *Engine) bool { return exists(avdIni(e)) }},
+			Summary: "Creates the koriot-lab Android 11 virtual device and checks hardware acceleration.",
+			run:     stageAVD, check: avdReady},
 		{ID: "python", Title: "Python", Group: "setup",
 			Summary: "Installs uv, a private Python, and mitmproxy, Frida and Bumble in a virtual environment.",
 			run:     stagePython, check: pythonReady},
 		{ID: "root", Title: "Boot & root", Group: "setup",
 			Summary: "First boot: root, writable system, mitmproxy CA installed as a system certificate.",
-			run:     stageRoot, check: func(e *Engine) bool { return e.flag("rooted") == "1" && exists(avdIni(e)) }},
+			run:     stageRoot, check: func(e *Engine) bool { return e.flag("rooted") == systemImage && avdReady(e) }},
 		{ID: "frida", Title: "Frida & VPN", Group: "setup",
 			Summary: "Installs the matching frida-server and the WireGuard app with a tunnel to mitmproxy.",
-			run:     stageFrida, check: func(e *Engine) bool { return e.flag("frida") != "" && e.flag("wireguard") != "" }},
+			run:     stageFrida, check: func(e *Engine) bool { return e.flag("frida") != "" && e.flag("wireguard") != "" && avdReady(e) }},
 		{ID: "app", Title: "Vendor app", Group: "device",
 			Summary: "Copies the vendor app (VTA+, eWeLink, …) from your phone or from APK files into the emulator.",
-			run:     stageApp, check: func(e *Engine) bool { return e.Settings().Package != "" && e.flag("app:"+e.Settings().Package) != "" }},
+			run:     stageApp, check: func(e *Engine) bool {
+				return avdReady(e) && e.Settings().Package != "" && e.flag("app:"+e.Settings().Package) == systemImage
+			}},
 		{ID: "jadx", Title: "Decompiler", Group: "device", Optional: true,
 			Summary: "Downloads jadx so you can read the vendor app's code and find what to hook.",
 			run:     stageJadx, check: func(e *Engine) bool { return jadxBin(e) != "" }},
@@ -165,7 +167,7 @@ func stageJava(c *Ctx) error {
 
 func sdkReady(e *Engine) bool {
 	return exists(e.paths.ADB()) && exists(e.paths.Emulator()) && exists(e.paths.SDKManager()) &&
-		exists(filepath.Join(e.paths.SDK, "system-images", "android-33", "google_apis", "x86_64", "system.img"))
+		exists(filepath.Join(e.paths.SDK, "system-images", "android-30", "google_apis", "x86_64", "system.img"))
 }
 
 var pctRe = regexp.MustCompile(`(\d{1,3})%`)
@@ -210,7 +212,7 @@ func stageSDK(c *Ctx) error {
 		// asks for each license, so the lab shows the terms itself before downloading.
 		if c.e.flag("sdk_tos") == "" {
 			ans, err := c.Ask("license", "Android SDK Terms of Service",
-				"Google's Terms of Service and License Agreement for the Android Software Development Kit apply to the SDK, the emulator and the Android 13 system image the lab downloads:\n\n"+
+				"Google's Terms of Service and License Agreement for the Android Software Development Kit apply to the SDK, the emulator and the Android 11 system image the lab downloads:\n\n"+
 					"https://developer.android.com/studio/terms\n\n"+
 					"Read them, then Accept to continue. The lab runs the Android CLI with --no-metrics, so it does not send usage data to Google.",
 				"Accept", "Decline")
@@ -222,7 +224,7 @@ func stageSDK(c *Ctx) error {
 			}
 			c.e.setFlag("sdk_tos", time.Now().Format(time.RFC3339))
 		}
-		c.Info("installing platform-tools (adb), the emulator and the Android 13 image (about 2 GB)…")
+		c.Info("installing platform-tools (adb), the emulator and the Android 11 image (about 1.5 GB)…")
 		if _, err := c.ExecFiltered(RunOpts{Timeout: 2 * time.Hour}, keep, cli, "--no-metrics", "--sdk="+p.SDK,
 			"sdk", "install", "platform-tools", "emulator", strings.ReplaceAll(systemImage, ";", "/")); err != nil {
 			return err
@@ -231,7 +233,7 @@ func stageSDK(c *Ctx) error {
 		if err := c.sdkLicenses(); err != nil {
 			return err
 		}
-		c.Info("installing platform-tools (adb), the emulator and the Android 13 image (about 2 GB)…")
+		c.Info("installing platform-tools (adb), the emulator and the Android 11 image (about 1.5 GB)…")
 		if _, err := c.ExecFiltered(RunOpts{Timeout: 2 * time.Hour}, keep, p.SDKManager(), "--sdk_root="+p.SDK,
 			"--install", "platform-tools", "emulator", systemImage); err != nil {
 			return err
@@ -337,10 +339,34 @@ func (c *Ctx) ExecFiltered(opts RunOpts, keep func(line string) bool, name strin
 
 // ---------- avd ----------
 
+// avdReady reports whether koriot-lab exists and uses the current system image.
+func avdReady(e *Engine) bool {
+	data, err := os.ReadFile(filepath.Join(e.paths.AVDHome, avdName+".avd", "config.ini"))
+	if err != nil || !exists(avdIni(e)) {
+		return false
+	}
+	return strings.Contains(strings.ReplaceAll(string(data), "\\", "/"), "image.sysdir.1="+imageDir)
+}
+
 func stageAVD(c *Ctx) error {
 	p := c.e.paths
 	if !sdkReady(c.e) {
 		return errors.New("the Android SDK is not installed yet")
+	}
+	if exists(avdIni(c.e)) && !avdReady(c.e) {
+		c.Warn("replacing the old koriot-lab device: it used a system image without ARM translation, so ARM-only apps such as VTA+ could not install")
+		c.e.PowerOff()
+		for i := 0; i < 20 && c.e.VM().State != "off"; i++ {
+			c.Sleep(time.Second)
+		}
+		c.e.StopProc("emulator")
+		c.Exec(RunOpts{Timeout: 2 * time.Minute}, p.AVDManager(), "delete", "avd", "-n", avdName)
+		os.RemoveAll(filepath.Join(p.AVDHome, avdName+".avd"))
+		os.Remove(avdIni(c.e))
+	}
+	// a new device starts empty: root, CA, frida-server, WireGuard and the vendor app must be redone
+	for _, k := range []string{"rooted", "frida", "wireguard"} {
+		c.e.setFlag(k, "")
 	}
 	if _, err := c.Exec(RunOpts{Stdin: strings.NewReader("no\n"), Timeout: 5 * time.Minute}, p.AVDManager(),
 		"create", "avd", "-n", avdName, "-k", systemImage, "-d", "pixel_6", "--force"); err != nil {
@@ -548,7 +574,7 @@ func stageRoot(c *Ctx) error {
 		return errors.New("the CA certificate is not present after reboot")
 	}
 	c.OK("mitmproxy CA installed as system certificate %s.0", hash)
-	c.e.setFlag("rooted", "1")
+	c.e.setFlag("rooted", systemImage)
 	return nil
 }
 
@@ -663,6 +689,11 @@ func stageApp(c *Ctx) error {
 	if err != nil {
 		return err
 	}
+	abis, _ := c.e.adbQuick(10*time.Second, serial, "shell", "getprop", "ro.product.cpu.abilist")
+	c.Info("emulator ABIs: %s", abis)
+	if needsARM(apks) && !strings.Contains(abis, "arm64-v8a") && !strings.Contains(abis, "armeabi") {
+		return fmt.Errorf("this app only contains ARM code and this emulator image cannot translate ARM (ABIs: %s); run the “Emulator” stage again to switch to the Android 11 image", abis)
+	}
 	before, _ := c.e.adbQuick(15*time.Second, serial, "shell", "pm", "list", "packages", "-3")
 	if len(apks) == 1 {
 		_, err = c.adb(serial, "install", "-r", "-g", apks[0])
@@ -695,9 +726,20 @@ func stageApp(c *Ctx) error {
 	s := c.e.Settings()
 	s.Package = pkg
 	c.e.UpdateSettings(s)
-	c.e.setFlag("app:"+pkg, time.Now().Format(time.RFC3339))
+	c.e.setFlag("app:"+pkg, systemImage)
 	c.OK("%s installed in the emulator. Open it there and log in with your account.", pkg)
 	return nil
+}
+
+// needsARM reports whether the APK set carries only ARM native-code splits.
+func needsARM(apks []string) bool {
+	arm, x86 := false, false
+	for _, a := range apks {
+		n := strings.ToLower(filepath.Base(a))
+		arm = arm || strings.Contains(n, "arm64") || strings.Contains(n, "armeabi")
+		x86 = x86 || strings.Contains(n, "x86")
+	}
+	return arm && !x86
 }
 
 func packagesFrom(out string) []string {
@@ -818,6 +860,7 @@ func stageJadx(c *Ctx) error {
 
 func stageBluetooth(c *Ctx) error {
 	p := c.e.paths
+	c.Warn("note: the emulator's Bluetooth stack (netsim) comes with Android 13+ images, while the lab uses the Android 11 image because it can run ARM-only apps. If the vendor app does not see the dongle, capture Bluetooth on a real phone instead (HCI snoop log, lab/README.md option B).")
 	if !exists(p.VenvBin("bumble-usb-probe")) {
 		return errors.New("Bumble is not installed: run “Python” first")
 	}

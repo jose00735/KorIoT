@@ -10,7 +10,7 @@ Everything lives in one window. The **Dock** along its bottom is the recipe, one
 |---|---|---|
 | 1 | Host check | Windows version, RAM, disk, CPU virtualization, Windows Hypervisor Platform (offers to enable it, with UAC) |
 | 2 | Java | Researches and downloads the newest Eclipse Temurin 17 JRE (checksum verified) |
-| 3 | Android SDK | Researches the newest command-line tools in Google's repository index, shows you Google's SDK terms, installs adb, the emulator and the Android 13 Google APIs image (uses the new Android CLI with `--no-metrics`, or `sdkmanager` on older tools) |
+| 3 | Android SDK | Researches the newest command-line tools in Google's repository index, shows you Google's SDK terms, installs adb, the emulator and the Android 11 Google APIs image (uses the new Android CLI with `--no-metrics`, or `sdkmanager` on older tools) |
 | 4 | Emulator | Creates the `koriot-lab` AVD and checks hardware acceleration |
 | 5 | Python | Downloads uv, a private Python 3.12, and mitmproxy, Frida and Bumble; creates the mitmproxy CA |
 | 6 | Boot & root | First boot with a writable system, `adb root`, verity off, mitmproxy CA as a system certificate |
