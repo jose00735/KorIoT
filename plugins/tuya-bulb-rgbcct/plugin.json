@@ -1,0 +1,23 @@
+{
+  "schema": "koriot.plugin/v1",
+  "id": "tuya-bulb-rgbcct",
+  "name": "RGB+CCT bulb (Tuya)",
+  "version": "0.1.0",
+  "vendors": ["Tuya Smart", "Smart Life", "VTA+"],
+  "driver": "tuya-local",
+  "routes": { "local": "tuya-local" },
+  "kind": "light",
+  "match": { "tuya_category": ["dj"] },
+  "options": { "version": "3.3" },
+  "capabilities": [
+    { "type": "switch",     "bind": { "key": "20", "kind": "bool" } },
+    { "type": "brightness", "bind": { "key": "22", "kind": "int", "raw_min": 10, "raw_max": 1000 },
+      "requires": [ { "key": "21", "value": "white" } ] },
+    { "type": "color_temp", "bind": { "key": "23", "kind": "int", "raw_min": 0, "raw_max": 1000, "kelvin_min": 2700, "kelvin_max": 6500 },
+      "requires": [ { "key": "21", "value": "white" } ] },
+    { "type": "color",      "bind": { "key": "24", "kind": "tuya_hsv_hex" },
+      "requires": [ { "key": "21", "value": "colour" } ] }
+  ],
+  "provenance": { "confidence": "inferred" },
+  "notes": "Tuya's standard v2 light data points (20 switch, 21 work mode, 22 brightness 10-1000, 23 white temperature 0-1000, 24 colour HHHHSSSSVVVV). To be confirmed against a capture."
+}

@@ -1,0 +1,22 @@
+{
+  "schema": "koriot.plugin/v1",
+  "id": "tuya-outlet-metering",
+  "name": "Smart outlet with power metering (Tuya)",
+  "version": "0.1.0",
+  "vendors": ["Tuya Smart", "Smart Life", "VTA+"],
+  "driver": "tuya-local",
+  "routes": { "local": "tuya-local" },
+  "kind": "outlet",
+  "match": { "tuya_category": ["cz"] },
+  "options": { "version": "3.3", "update_dps": "18,19,20" },
+  "capabilities": [
+    { "type": "switch",      "bind": { "key": "1", "kind": "bool" } },
+    { "type": "countdown",   "bind": { "key": "9", "kind": "int", "unit": "s" } },
+    { "type": "power_meter", "fields": {
+        "watts": { "key": "19", "kind": "int", "scale": 0.1,   "unit": "W" },
+        "volts": { "key": "20", "kind": "int", "scale": 0.1,   "unit": "V" },
+        "amps":  { "key": "18", "kind": "int", "scale": 0.001, "unit": "A" } } }
+  ],
+  "provenance": { "confidence": "inferred" },
+  "notes": "Tuya's standard metering-plug data points (1 switch, 9 countdown, 18 mA, 19 W x10, 20 V x10). To be confirmed against the VTA+ capture report; the protocol version comes from the device list or a network scan."
+}

@@ -1,0 +1,20 @@
+{
+  "schema": "koriot.plugin/v1",
+  "id": "sim-bulb",
+  "name": "Simulated RGB+CCT bulb",
+  "version": "0.1.0",
+  "vendors": ["KorIoT simulator"],
+  "driver": "sim",
+  "kind": "light",
+  "options": { "profile": "bulb" },
+  "capabilities": [
+    { "type": "switch",     "bind": { "key": "20", "kind": "bool" } },
+    { "type": "brightness", "bind": { "key": "22", "kind": "int", "raw_min": 10, "raw_max": 1000 },
+      "requires": [ { "key": "21", "value": "white" } ] },
+    { "type": "color_temp", "bind": { "key": "23", "kind": "int", "raw_min": 0, "raw_max": 1000, "kelvin_min": 2700, "kelvin_max": 6500 },
+      "requires": [ { "key": "21", "value": "white" } ] },
+    { "type": "color",      "bind": { "key": "24", "kind": "tuya_hsv_hex" },
+      "requires": [ { "key": "21", "value": "colour" } ] }
+  ],
+  "provenance": { "confidence": "verified" }
+}

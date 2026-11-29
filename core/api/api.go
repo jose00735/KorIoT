@@ -1,0 +1,378 @@
+// Package api serves a hub over HTTP: JSON endpoints plus a Server-Sent
+// Events stream. The PC app mounts it under /api/home/; korhub serves it at
+// /api/ and requires the hub token (Authorization: Bearer, or ?token= for
+// EventSource).
+package api
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jose00735/koriot/core/hub"
+	"github.com/jose00735/koriot/core/model"
+	"github.com/jose00735/koriot/core/store"
+)
+
+// Server is the HTTP face of a hub.
+type Server struct {
+	H     *hub.Hub
+	Token string // empty: no auth (only when mounted behind another authenticated server)
+}
+
+// Handler returns the routes, relative to wherever it is mounted.
+func (s *Server) Handler() http.Handler {
+	m := http.NewServeMux()
+	m.HandleFunc("GET /hub", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.H.Info()) })
+	m.HandleFunc("GET /state", s.state)
+	m.HandleFunc("GET /events", s.events)
+	m.HandleFunc("POST /command", s.command)
+	m.HandleFunc("GET /config", s.getConfig)
+	m.HandleFunc("PUT /config", s.putConfig)
+	m.HandleFunc("POST /config/replace", s.replaceConfig)
+	m.HandleFunc("POST /devices", s.addDevice)
+	m.HandleFunc("PATCH /devices/{id}", s.patchDevice)
+	m.HandleFunc("DELETE /devices/{id}", s.deleteDevice)
+	m.HandleFunc("POST /devices/{id}/refresh", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.H.Refresh(r.Context(), r.PathValue("id")); err != nil {
+			fail(w, http.StatusConflict, err)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	m.HandleFunc("POST /rules", s.addRule)
+	m.HandleFunc("DELETE /rules/{id}", s.deleteRule)
+	m.HandleFunc("GET /energy/{id}", s.energy)
+	m.HandleFunc("GET /plugins", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.H.Plugins()) })
+	m.HandleFunc("POST /discover", func(w http.ResponseWriter, r *http.Request) {
+		found, err := s.H.Discover(r.Context())
+		if err != nil {
+			fail(w, http.StatusInternalServerError, fmt.Errorf("could not listen for devices: %w", err))
+			return
+		}
+		writeJSON(w, found)
+	})
+	m.HandleFunc("POST /alerts/dismiss", func(w http.ResponseWriter, r *http.Request) {
+		s.H.DismissAlerts()
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	return s.auth(m)
+}
+
+func (s *Server) auth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.Token != "" {
+			got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if got == "" {
+				got = r.URL.Query().Get("token")
+			}
+			if subtle.ConstantTimeCompare([]byte(got), []byte(s.Token)) != 1 {
+				fail(w, http.StatusUnauthorized, errors.New("missing or wrong hub token"))
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// State is everything a dashboard needs in one call.
+type State struct {
+	Hub     hub.Info       `json:"hub"`
+	Version int64          `json:"config_version"`
+	Home    store.Home     `json:"home"`
+	Remote  store.Remote   `json:"remote"`
+	Rooms   []string       `json:"rooms"`
+	Devices []model.Device `json:"devices"`
+	Rules   []store.Rule   `json:"rules"`
+	Alerts  []model.Alert  `json:"alerts"`
+}
+
+func (s *Server) state(w http.ResponseWriter, r *http.Request) {
+	cfg := s.H.Config()
+	alerts := s.H.Alerts()
+	if alerts == nil {
+		alerts = []model.Alert{}
+	}
+	writeJSON(w, State{Hub: s.H.Info(), Version: cfg.Version, Home: cfg.Home, Remote: cfg.Remote, Rooms: cfg.SortedRooms(),
+		Devices: s.H.Devices(), Rules: cfg.Rules, Alerts: alerts})
+}
+
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		fail(w, http.StatusInternalServerError, errors.New("streaming unsupported"))
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	ch, stop := s.H.Subscribe()
+	defer stop()
+	fmt.Fprint(w, ": koriot\n\n")
+	fl.Flush()
+	keep := time.NewTicker(20 * time.Second)
+	defer keep.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-keep.C:
+			fmt.Fprint(w, ": ping\n\n")
+			fl.Flush()
+		case e, ok := <-ch:
+			if !ok {
+				return
+			}
+			b, _ := json.Marshal(e)
+			fmt.Fprintf(w, "data: %s\n\n", b)
+			fl.Flush()
+		}
+	}
+}
+
+func (s *Server) command(w http.ResponseWriter, r *http.Request) {
+	var cmd model.Command
+	if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if cmd.Source == "" {
+		cmd.Source = "ui"
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	if err := s.H.Command(ctx, cmd); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
+	cfg := s.H.Config()
+	if r.URL.Query().Get("secrets") != "1" {
+		cfg = cfg.Redacted()
+	}
+	writeJSON(w, cfg)
+}
+
+func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
+	var c store.Config
+	if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.H.MergeMaskedKeys(&c)
+	out, err := s.H.UpdateConfig(c.Version, by(r), func(cur *store.Config) error {
+		v := cur.Version
+		*cur = c
+		cur.Version = v
+		return nil
+	})
+	if err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, store.ErrConflict) {
+			code = http.StatusConflict
+		}
+		fail(w, code, err)
+		return
+	}
+	writeJSON(w, out.Redacted())
+}
+
+func (s *Server) replaceConfig(w http.ResponseWriter, r *http.Request) {
+	var c store.Config
+	if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	out, err := s.H.ReplaceConfig(c, by(r))
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, out.Redacted())
+}
+
+func (s *Server) addDevice(w http.ResponseWriter, r *http.Request) {
+	var d store.DeviceConfig
+	if err := json.NewDecoder(r.Body).Decode(&d); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(d.Name) == "" {
+		fail(w, http.StatusBadRequest, errors.New("give the device a name"))
+		return
+	}
+	out, err := s.H.UpdateConfig(0, by(r), func(c *store.Config) error {
+		if d.ID == "" {
+			d.ID = hub.Slug(d.Name)
+			if d.ID == "" {
+				d.ID = hub.NewID("dev-")
+			}
+			for base, n := d.ID, 2; ; n++ {
+				if _, taken := c.Device(d.ID); !taken {
+					break
+				}
+				d.ID = base + "-" + strconv.Itoa(n)
+			}
+		}
+		if _, taken := c.Device(d.ID); taken {
+			return fmt.Errorf("a device with id %q already exists", d.ID)
+		}
+		c.Devices = append(c.Devices, d)
+		return nil
+	})
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, map[string]any{"id": d.ID, "config_version": out.Version})
+}
+
+func (s *Server) patchDevice(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var patch map[string]json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	out, err := s.H.UpdateConfig(0, by(r), func(c *store.Config) error {
+		for i := range c.Devices {
+			if c.Devices[i].ID != id {
+				continue
+			}
+			cur, _ := json.Marshal(c.Devices[i])
+			var m map[string]json.RawMessage
+			json.Unmarshal(cur, &m)
+			for k, v := range patch {
+				if k == "id" {
+					continue
+				}
+				if k == "key" && string(v) == `"••••"` {
+					continue
+				}
+				m[k] = v
+			}
+			b, _ := json.Marshal(m)
+			var d store.DeviceConfig
+			if err := json.Unmarshal(b, &d); err != nil {
+				return err
+			}
+			c.Devices[i] = d
+			return nil
+		}
+		return fmt.Errorf("unknown device %q", id)
+	})
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, map[string]any{"config_version": out.Version})
+}
+
+func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	out, err := s.H.UpdateConfig(0, by(r), func(c *store.Config) error {
+		n := c.Devices[:0]
+		for _, d := range c.Devices {
+			if d.ID != id {
+				n = append(n, d)
+			}
+		}
+		c.Devices = n
+		rs := c.Rules[:0]
+		for _, x := range c.Rules {
+			if x.DeviceID != id {
+				rs = append(rs, x)
+			}
+		}
+		c.Rules = rs
+		return nil
+	})
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, map[string]any{"config_version": out.Version})
+}
+
+func (s *Server) addRule(w http.ResponseWriter, r *http.Request) {
+	var x store.Rule
+	if err := json.NewDecoder(r.Body).Decode(&x); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if x.ID == "" {
+		x.ID = hub.NewID("rule-")
+	}
+	out, err := s.H.UpdateConfig(0, by(r), func(c *store.Config) error {
+		for i := range c.Rules {
+			if c.Rules[i].ID == x.ID {
+				c.Rules[i] = x
+				return nil
+			}
+		}
+		c.Rules = append(c.Rules, x)
+		return nil
+	})
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, map[string]any{"id": x.ID, "config_version": out.Version})
+}
+
+func (s *Server) deleteRule(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	out, err := s.H.UpdateConfig(0, by(r), func(c *store.Config) error {
+		rs := c.Rules[:0]
+		for _, x := range c.Rules {
+			if x.ID != id {
+				rs = append(rs, x)
+			}
+		}
+		c.Rules = rs
+		return nil
+	})
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, map[string]any{"config_version": out.Version})
+}
+
+var spans = map[string]time.Duration{"1h": time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "30d": 30 * 24 * time.Hour}
+
+func (s *Server) energy(w http.ResponseWriter, r *http.Request) {
+	span, ok := spans[r.URL.Query().Get("range")]
+	if !ok {
+		span = 24 * time.Hour
+	}
+	buckets, _ := strconv.Atoi(r.URL.Query().Get("buckets"))
+	writeJSON(w, s.H.Energy(r.PathValue("id"), span, buckets))
+}
+
+func by(r *http.Request) string {
+	if v := r.Header.Get("X-KorIoT-Client"); v != "" {
+		return v
+	}
+	return "api"
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, code int, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}

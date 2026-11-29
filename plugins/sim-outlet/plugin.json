@@ -1,0 +1,20 @@
+{
+  "schema": "koriot.plugin/v1",
+  "id": "sim-outlet",
+  "name": "Simulated smart outlet with power metering",
+  "version": "0.1.0",
+  "vendors": ["KorIoT simulator"],
+  "driver": "sim",
+  "kind": "outlet",
+  "options": { "profile": "outlet" },
+  "capabilities": [
+    { "type": "switch",      "bind": { "key": "1", "kind": "bool" } },
+    { "type": "countdown",   "bind": { "key": "9", "kind": "int", "unit": "s" } },
+    { "type": "power_meter", "fields": {
+        "watts": { "key": "19", "kind": "int", "scale": 0.1,   "unit": "W" },
+        "volts": { "key": "20", "kind": "int", "scale": 0.1,   "unit": "V" },
+        "amps":  { "key": "18", "kind": "int", "scale": 0.001, "unit": "A" } } }
+  ],
+  "provenance": { "confidence": "verified" },
+  "notes": "Same data points as a typical Tuya metering plug, so dashboards and automations behave as with the real one."
+}
