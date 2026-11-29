@@ -116,3 +116,32 @@ class LabTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_recorder_decodes_compressed_bodies():
+    import gzip, importlib, sys, types
+    # mitmproxy is not needed for this helper: stub the imports the module makes
+    try:
+        import mitmproxy  # noqa: F401  (real one available)
+    except ImportError:
+        root = types.ModuleType("mitmproxy")
+        for sub in ("ctx", "http", "tcp", "udp"):
+            m = types.ModuleType("mitmproxy." + sub)
+            for cls in ("HTTPFlow", "TCPFlow", "UDPFlow"):
+                setattr(m, cls, object)
+            setattr(root, sub, m)
+            sys.modules["mitmproxy." + sub] = m
+        sys.modules["mitmproxy"] = root
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mitm"))
+    rec = importlib.import_module("koriot_recorder")
+    body = json.dumps({"thingList": [{"itemData": {"deviceid": "1000abcdef", "devicekey": "k" * 36}}]}).encode()
+
+    class Msg:
+        raw_content = gzip.compress(body)
+        def get_content(self, strict=False):
+            return gzip.decompress(self.raw_content)
+
+    out = rec._body(rec._content(Msg()), rec.MAX_HTTP_BODY)
+    assert out["json"]["thingList"][0]["itemData"]["deviceid"] == "1000abcdef"
+    big = rec._body(b"x" * (rec.MAX_HTTP_BODY + 10), rec.MAX_HTTP_BODY)
+    assert big["truncated"] is True

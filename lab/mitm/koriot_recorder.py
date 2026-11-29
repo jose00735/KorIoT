@@ -17,21 +17,38 @@ from pathlib import Path
 
 from mitmproxy import ctx, http, tcp, udp
 
-MAX_BODY = 64 * 1024
+MAX_BODY = 64 * 1024          # TCP/WebSocket frames
+MAX_HTTP_BODY = 4 * 1024 * 1024  # HTTP bodies: device lists can be large
 
 
-def _body(raw: bytes | None) -> dict:
+def _body(raw: bytes | None, limit: int = MAX_BODY) -> dict:
     if not raw:
         return {}
-    raw = raw[:MAX_BODY]
+    cut = len(raw) > limit
+    raw = raw[:limit]
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
-        return {"b64": base64.b64encode(raw).decode()}
+        out = {"b64": base64.b64encode(raw).decode()}
+    else:
+        try:
+            out = {"json": json.loads(text)}
+        except (json.JSONDecodeError, ValueError):
+            out = {"text": text}
+    if cut:
+        out["truncated"] = True
+    return out
+
+
+def _content(msg) -> bytes | None:
+    """The body with Content-Encoding (gzip, br, zstd, deflate) undone: most
+    app HTTP clients ask for compressed replies, which are unreadable raw."""
+    if msg is None:
+        return None
     try:
-        return {"json": json.loads(text)}
-    except (json.JSONDecodeError, ValueError):
-        return {"text": text}
+        return msg.get_content(strict=False)
+    except (ValueError, AttributeError):
+        return msg.raw_content
 
 
 def _varint(buf: bytes, i: int) -> tuple[int, int]:
@@ -120,10 +137,10 @@ class KorIoTRecorder:
         self._emit({
             "stream": "http", "ts": req.timestamp_start,
             "method": req.method, "host": req.pretty_host, "port": req.port,
-            "path": req.path, "req_headers": dict(req.headers), "req": _body(req.raw_content),
+            "path": req.path, "req_headers": dict(req.headers), "req": _body(_content(req), MAX_HTTP_BODY),
             "status": resp.status_code if resp else None,
             "resp_headers": dict(resp.headers) if resp else {},
-            "resp": _body(resp.raw_content if resp else None),
+            "resp": _body(_content(resp), MAX_HTTP_BODY),
         })
 
     def websocket_message(self, flow: http.HTTPFlow) -> None:
