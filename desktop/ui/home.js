@@ -382,7 +382,8 @@ const Home = (() => {
     try { ps = await plugins(); } catch (e) { return showMessage("The hub did not answer.", e.message); }
     const rooms = (H.st && H.st.rooms) || [];
     const real = ps.filter((p) => p.driver !== "sim"); const sim = ps.filter((p) => p.driver === "sim");
-    const opt = (p) => `<option value="${esc(p.id)}" ${prefill.plugin === p.id ? "selected" : ""}>${esc(p.name)}</option>`;
+    const brands = (p) => p.driver === "sim" || !(p.vendors || []).length ? "" : ` — ${p.vendors.join(", ")}`;
+    const opt = (p) => `<option value="${esc(p.id)}" ${prefill.plugin === p.id ? "selected" : ""}>${esc(p.name + brands(p))}</option>`;
     const body = `<p>Real devices need their address and local key; simulated ones behave like real outlets and bulbs so you can try everything first.</p>
       <div class="form-grid">
         <label class="field"><span>Name</span><input class="input" id="ad-name" value="${esc(prefill.name || "")}" placeholder="Living room lamp"></label>

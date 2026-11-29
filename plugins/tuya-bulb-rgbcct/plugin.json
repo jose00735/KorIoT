@@ -1,9 +1,9 @@
 {
   "schema": "koriot.plugin/v1",
   "id": "tuya-bulb-rgbcct",
-  "name": "RGB+CCT bulb (Tuya)",
+  "name": "RGB+CCT bulb",
   "version": "0.1.0",
-  "vendors": ["Tuya Smart", "Smart Life", "VTA+"],
+  "vendors": ["Dairu", "VTA+", "Tuya Smart", "Smart Life"],
   "driver": "tuya-local",
   "routes": { "local": "tuya-local" },
   "kind": "light",
@@ -19,5 +19,5 @@
       "requires": [ { "key": "21", "value": "colour" } ] }
   ],
   "provenance": { "confidence": "inferred" },
-  "notes": "Tuya's standard v2 light data points (20 switch, 21 work mode, 22 brightness 10-1000, 23 white temperature 0-1000, 24 colour HHHHSSSSVVVV). To be confirmed against a capture."
+  "notes": "Tuya's standard v2 light data points (20 switch, 21 work mode, 22 brightness 10-1000, 23 white temperature 0-1000, 24 colour HHHHSSSSVVVV). To be confirmed against a capture. Dairu is listed as the brand of the RGB bulbs in this home; that Dairu bulbs use the Tuya platform is still to be confirmed with a Lab capture of the Dairu app."
 }

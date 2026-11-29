@@ -1,9 +1,9 @@
 {
   "schema": "koriot.plugin/v1",
   "id": "tuya-outlet-metering",
-  "name": "Smart outlet with power metering (Tuya)",
+  "name": "Smart outlet with power metering",
   "version": "0.1.0",
-  "vendors": ["Tuya Smart", "Smart Life", "VTA+"],
+  "vendors": ["VTA+", "Tuya Smart", "Smart Life"],
   "driver": "tuya-local",
   "routes": { "local": "tuya-local" },
   "kind": "outlet",

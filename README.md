@@ -1,6 +1,6 @@
 # KorIoT
 
-One open-source app to control every IoT gadget in the house (VTA+/Tuya, Dairu, Sonoff/eWeLink, a Samsung Bluetooth speaker, TVs and air conditioners), locally first.
+One open-source app to control every IoT gadget in the house (VTA+ (Tuya), Dairu RGB bulbs, Sonoff/eWeLink, a Samsung Bluetooth speaker, TVs and air conditioners), locally first.
 
 New devices are learned, not hard-coded: the **lab** runs the vendor's Android app in an emulator, captures everything it sends (man-in-the-middle + Frida), lets you tag each action, and produces a **capture report**. That report becomes a declarative KorIoT plugin.
 
