@@ -1,0 +1,86 @@
+package labapp
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSubjectHashOld(t *testing.T) {
+	pem, err := os.ReadFile("testdata/ca.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := subjectHashOld(pem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "c8750f0d" { // openssl x509 -subject_hash_old on the same file
+		t.Fatalf("hash = %s", got)
+	}
+}
+
+func TestWireGuardClientConfig(t *testing.T) {
+	dir := t.TempDir()
+	// Throwaway keys from a local mitmproxy run; mitmproxy printed this server public key.
+	os.WriteFile(filepath.Join(dir, "wireguard.conf"), []byte(`{"server_key": "EdDnjmj4Klmo/UHch6Vf7MjSCSN8nn9cObOGVoTnmz0=", "client_key": "KzPRq5NLqhOtYSO862FehgUasyQqNQvj/w0BCLZAVa8="}`), 0o600)
+	cfg, err := wireGuardClientConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"PrivateKey = KzPRq5NLqhOtYSO862FehgUasyQqNQvj/w0BCLZAVa8=",
+		"PublicKey = bbkIF003mDxB1akK5v7vPMSqcoUdFQQKVPCvjrmFQX8=", "Endpoint = 10.0.2.2:51820", "AllowedIPs = 0.0.0.0/0"} {
+		if !strings.Contains(cfg, want) {
+			t.Errorf("config missing %q:\n%s", want, cfg)
+		}
+	}
+}
+
+func TestLineWriterPrompt(t *testing.T) {
+	var got []string
+	prompts := 0
+	w := &lineWriter{emit: func(l string) { got = append(got, l) }}
+	w.partial = func(tail string) bool {
+		if strings.Contains(tail, "(y/N)") {
+			prompts++
+			return true
+		}
+		return false
+	}
+	w.Write([]byte("1/2: License android-sdk-license:\n-----\nterms here\n"))
+	w.Write([]byte("Accept? (y/N): "))
+	w.Write([]byte("\n2/2: License x:\r\nAccept? (y/N): "))
+	w.Flush()
+	if prompts != 2 {
+		t.Fatalf("prompts = %d, want 2 (lines %q)", prompts, got)
+	}
+	if got[0] != "1/2: License android-sdk-license:" || got[2] != "terms here" {
+		t.Fatalf("lines = %q", got)
+	}
+}
+
+func TestResearchCmdlineToolsLive(t *testing.T) {
+	if os.Getenv("KORIOT_LIVE") == "" {
+		t.Skip("set KORIOT_LIVE=1 to hit dl.google.com")
+	}
+	e := &Engine{bus: NewBus(), runState: map[string]*StageState{}}
+	c := &Ctx{e: e, stage: "sdk", ctx: context.Background()}
+	a, err := c.researchCmdlineTools()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(a.Name, "commandlinetools-") || len(a.SHA1) != 40 || a.Size < 50<<20 {
+		t.Fatalf("unexpected asset %+v", a)
+	}
+	t.Logf("%+v", a)
+}
+
+func TestWireGuardRegex(t *testing.T) {
+	page := `<a href="com.wireguard.android-1.0.20230706.apk">x</a> <a href="com.wireguard.android-1.0.20231018.apk">`
+	m := wgAPK.FindAllString(page, -1)
+	if len(m) != 2 {
+		t.Fatal(m)
+	}
+}

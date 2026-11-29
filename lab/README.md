@@ -12,6 +12,8 @@ you, clicking the tagger checklist ──> tags.jsonl
 
 Only test with your own devices and your own accounts.
 
+**Easiest way:** the KorIoT Lab app (`desktop/`) runs every step below for you with buttons, downloads all dependencies itself, and shows the verbose output in a drop-down terminal. This page is the manual, command-line route.
+
 ## One-time setup (Windows)
 
 1. Install **Android Studio** (for the SDK + emulator; the emulator is QEMU underneath), **Python 3.11+**, **Node 20+** and **jadx-gui**. Set `ANDROID_HOME` (usually `%LOCALAPPDATA%\Android\Sdk`).

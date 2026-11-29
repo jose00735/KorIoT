@@ -1,0 +1,50 @@
+# KorIoT desktop: KorIoT Lab
+
+KorIoT Lab is the first section of the KorIoT desktop app: one Mavericks-style window that sets up the whole reverse-engineering lab, runs captures and shows reports. You press buttons; it does the downloading, configuring and commands.
+
+## What it does
+
+The **Dock** at the bottom is the recipe, one icon per stage:
+
+| # | Stage | What happens |
+|---|---|---|
+| 1 | Host check | Windows version, RAM, disk, CPU virtualization, Windows Hypervisor Platform (offers to enable it, with UAC) |
+| 2 | Java | Researches and downloads the newest Eclipse Temurin 17 JRE (checksum verified) |
+| 3 | Android SDK | Researches the newest command-line tools in Google's repository index, shows you Google's SDK terms, installs adb, the emulator and the Android 13 Google APIs image (uses the new Android CLI with `--no-metrics`, or `sdkmanager` on older tools) |
+| 4 | Emulator | Creates the `koriot-lab` AVD and checks hardware acceleration |
+| 5 | Python | Downloads uv, a private Python 3.12, and mitmproxy, Frida and Bumble; creates the mitmproxy CA |
+| 6 | Boot & root | First boot with a writable system, `adb root`, verity off, mitmproxy CA as a system certificate |
+| 7 | Frida & VPN | frida-server matching the Python Frida version; WireGuard app + a tunnel config pointing at mitmproxy |
+| 8 | Vendor app | Pulls VTA+ (or any app) from your phone over USB, or takes uploaded APKs, and installs it |
+| 9 | Decompiler* | jadx (with its own JRE) to read the vendor app |
+| 10 | Bluetooth* | Zadig for WinUSB, Bumble probe; the emulator then gets your USB dongle's Bluetooth |
+| 11 | Capture | mitmproxy (WireGuard mode), Frida, Bluetooth log, and the action tagger |
+| 12 | Report | `capture-report.md/.json` with per-action differentials |
+
+\* optional. Dock badges: **!** means the stage needs you; **×** means it failed (click for the error and Retry). A light under an icon means done; a bouncing icon is running, with a progress bar when it downloads.
+
+Press **`** (backquote) for the drop-down Terminal: every command and its full output, filterable per stage, plus a prompt that runs commands with the lab's `adb`, `emulator`, `python` and `uv` on PATH.
+
+Nothing is installed system-wide. Tools live in `%LOCALAPPDATA%\KorIoT\lab`, captures in `Documents\KorIoT\captures`.
+
+## Run / build
+
+- Release: `KorIoT-Lab-<version>-windows.zip` contains the per-user installer (no admin needed). Needs the Microsoft Edge WebView2 Runtime (preinstalled on Windows 10/11).
+- `--mac-frame` (or the “KorIoT Lab (Mavericks frame)” shortcut) hides the Windows title bar so only the Mavericks window shows; drag it by the toolbar. Experimental: on some Windows 10 builds a thin border remains.
+- `--browser` serves the UI on 127.0.0.1 and prints the URL instead of opening a window (development).
+- Build on any OS: `desktop/build/build.sh` (Go 1.24+, NSIS `makensis`, `zip`; `rsrc` optional to refresh the icon resource).
+
+```
+desktop/
+  main.go, window_*.go     window (WebView2 on Windows, browser elsewhere), traffic lights → real window controls
+  internal/labapp/         the recipe engine: stages, research (latest download links), downloads, processes, VM, capture, report
+  internal/web/            local API (token cookie, 127.0.0.1 only) + Server-Sent Events
+  ui/                      the Mavericks skin: index.html, app.css, app.js, mavicons.js (original icons)
+  build/                   icon, manifest, NSIS installer, build script
+```
+
+The lab's Python tools are embedded from `lab/` (module `github.com/jose00735/koriot/lab`) and extracted on start, so the app needs no repository checkout.
+
+## The skin
+
+Mac OS X Mavericks (10.9) recreated in CSS and original SVG. The reference was the look of Mavericks itself; no Apple artwork, icons or fonts ship with KorIoT. The UI asks for “Lucida Grande” and falls back to Lucida Sans Unicode, which Windows includes.

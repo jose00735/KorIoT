@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KorIoT Lab</title>
+<link rel="stylesheet" href="app.css">
+<script src="mavicons.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- small monochrome glyphs for toolbar, sidebar and buttons (original) -->
+    <symbol id="i-play" viewBox="0 0 16 16"><path d="M4.5 2.8v10.4L13 8z" fill="currentColor"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx="1" fill="currentColor"/></symbol>
+    <symbol id="i-setup" viewBox="0 0 16 16"><path d="M2.5 13.5 9 7m1.2-4.3a3 3 0 0 0 3.1 4.1l-1.6 1.6a3 3 0 0 1-4.1-3.1L5.9 2.6a3 3 0 0 0 4.3.1Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-record" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="3" fill="currentColor"/></symbol>
+    <symbol id="i-report" viewBox="0 0 16 16"><path d="M4 1.8h5.5L12.5 5v9.2H4z M9.3 1.8V5h3.2 M6 8h4.5 M6 10.5h4.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m4.5 6 2 2-2 2M8 10.5h3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-cancel" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m5.8 5.8 4.4 4.4m0-4.4-4.4 4.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-vm" viewBox="0 0 16 16"><rect x="4.5" y="1.5" width="7" height="13" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 12.4h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.8 4.2c0-.6.4-1 1-1h3.4l1.4 1.5h5.6c.6 0 1 .4 1 1v6.9c0 .6-.4 1-1 1H2.8c-.6 0-1-.4-1-1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-session" viewBox="0 0 16 16"><path d="M3 2.2h10v11.6H3z M5.2 5h5.6M5.2 7.5h5.6M5.2 10h3.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.8v1.7M8 12.5v1.7M14.2 8h-1.7M3.5 8H1.8m10.6-4.4-1.2 1.2M4.8 11.2l-1.2 1.2m8.8 0-1.2-1.2M4.8 4.8 3.6 3.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-home" viewBox="0 0 16 16"><path d="M2.5 7.5 8 2.8l5.5 4.7M4 6.5v6.7h8V6.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.5 8.3 3 3 6-6.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2.2 14.3 13.5H1.7z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 6.5v3.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".85" fill="currentColor"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m10.3 10.3 3.4 3.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 16 16"><path d="M2 2.5h5.3l6.7 6.7-4.8 4.8L2.5 7.3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="5.2" cy="5.6" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5" y="5" width="8.5" height="8.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3 10.5V3.2c0-.2.2-.4.4-.4h7.1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 16 16"><rect x="4.5" y="1.5" width="7" height="13" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 12.4h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-code" viewBox="0 0 16 16"><path d="M5.5 4.5 2 8l3.5 3.5m5-7L14 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-k" viewBox="0 0 16 16"><path d="M5 2.5v11M5 9l5.5-6.5M7 7l4.5 6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="screen-root">
+  <!-- menu bar -->
+  <nav class="menubar" aria-label="Menu bar">
+    <span class="mb-logo" title="KorIoT"><svg class="ic"><use href="#i-k"/></svg></span>
+    <span class="mb-app">KorIoT Lab</span>
+    <div class="menu"><button class="menu-btn" aria-haspopup="true">File</button>
+      <div class="menu-pop" role="menu">
+        <button role="menuitem" data-act="open-captures">Open Captures Folder</button>
+        <button role="menuitem" data-act="open-lab">Open Lab Folder</button>
+        <hr>
+        <button role="menuitem" data-act="win:close">Quit KorIoT Lab</button>
+      </div></div>
+    <div class="menu"><button class="menu-btn" aria-haspopup="true">View</button>
+      <div class="menu-pop" role="menu">
+        <button role="menuitem" data-act="terminal">Terminal <kbd>`</kbd></button>
+        <hr>
+        <button role="menuitem" data-act="tab:home">Welcome</button>
+        <button role="menuitem" data-act="tab:vm">koriot-lab</button>
+        <button role="menuitem" data-act="tab:capture">Capture</button>
+        <button role="menuitem" data-act="tab:report">Report</button>
+      </div></div>
+    <div class="menu"><button class="menu-btn" aria-haspopup="true">Virtual Machine</button>
+      <div class="menu-pop" role="menu">
+        <button role="menuitem" data-act="power-on">Power On</button>
+        <button role="menuitem" data-act="power-off">Power Off</button>
+        <hr>
+        <button role="menuitem" data-act="setup">Set Up Everything</button>
+        <button role="menuitem" data-act="run:app">Install Vendor App…</button>
+        <button role="menuitem" data-act="jadx">Open App in jadx</button>
+        <hr>
+        <button role="menuitem" data-act="settings">Settings…</button>
+      </div></div>
+    <div class="menu"><button class="menu-btn" aria-haspopup="true">Help</button>
+      <div class="menu-pop" role="menu">
+        <button role="menuitem" data-act="url:https://github.com/jose00735/koriot/blob/main/lab/README.md">KorIoT Lab Guide</button>
+        <button role="menuitem" data-act="url:https://github.com/jose00735/koriot">KorIoT on GitHub</button>
+      </div></div>
+    <span class="mb-spacer"></span>
+    <span class="mb-item" id="mb-vm"><span class="dot"></span><span id="vm-pill-text">Powered off</span></span>
+    <span class="mb-item" id="mb-clock"></span>
+  </nav>
+
+  <!-- the window -->
+  <div class="window">
+    <header class="unified">
+      <div class="titlerow">
+        <div class="lights">
+          <button class="tl close" data-act="win:close" aria-label="Close"></button>
+          <button class="tl min" data-act="win:minimize" aria-label="Minimize"></button>
+          <button class="tl zoom" data-act="win:zoom" aria-label="Zoom"></button>
+        </div>
+        <div class="wtitle" id="wtitle">koriot-lab</div>
+      </div>
+      <div class="toolbar" role="toolbar" aria-label="Lab controls">
+        <div class="tbi"><div class="seg-ctl">
+          <button data-act="power-on" title="Boot the koriot-lab emulator"><svg class="ic go"><use href="#i-play"/></svg></button>
+          <button data-act="power-off" title="Shut the emulator down"><svg class="ic"><use href="#i-stop"/></svg></button>
+        </div><span class="tbl">Power</span></div>
+        <div class="tbi"><button class="tx" data-act="setup" title="Run every setup stage that is not done yet"><svg class="ic"><use href="#i-setup"/></svg></button><span class="tbl">Set Up</span></div>
+        <div class="tbi"><button class="tx" data-act="cancel" id="tb-cancel" title="Stop the running stage"><svg class="ic"><use href="#i-cancel"/></svg></button><span class="tbl">Cancel</span></div>
+        <div class="tbi"><div class="seg-ctl">
+          <button data-act="tab:capture" title="Record what the vendor app sends"><svg class="ic rec"><use href="#i-record"/></svg></button>
+          <button data-act="tab:report" title="Build and read capture reports"><svg class="ic"><use href="#i-report"/></svg></button>
+        </div><span class="tbl">Capture · Report</span></div>
+        <span class="tb-flex"></span>
+        <div class="tbi"><button class="tx" data-act="terminal" title="Terminal (`)"><svg class="ic"><use href="#i-terminal"/></svg></button><span class="tbl">Terminal</span></div>
+        <div class="tbi"><label class="searchfield"><svg class="ic"><use href="#i-search"/></svg><input id="lib-filter" type="search" placeholder="Search" aria-label="Search the sidebar"></label><span class="tbl">Search</span></div>
+      </div>
+    </header>
+    <div class="tabbar" role="tablist" id="tabs"></div>
+
+    <div class="wbody">
+      <aside class="sidebar" aria-label="Sidebar"><ul class="tree" id="tree"></ul></aside>
+      <section class="content">
+        <div class="page" id="page-home" role="tabpanel"></div>
+        <div class="page" id="page-vm" role="tabpanel" hidden></div>
+        <div class="page" id="page-capture" role="tabpanel" hidden></div>
+        <div class="page" id="page-report" role="tabpanel" hidden></div>
+      </section>
+    </div>
+    <footer class="wbottom"><span id="status-text">Ready</span><span class="aqua-progress" id="status-progress" hidden><span></span></span><span class="status-right">Press <kbd>`</kbd> for the Terminal</span></footer>
+    <div class="sheet-layer" id="dialog" hidden></div>
+  </div>
+
+  <!-- the Dock: one icon per recipe stage -->
+  <footer class="dock-zone" aria-label="Recipe stages">
+    <div class="dock">
+      <div class="shelf" aria-hidden="true"></div>
+      <ol class="dock-icons" id="track"></ol>
+    </div>
+  </footer>
+
+  <div class="popover" id="stage-pop" hidden></div>
+
+  <!-- Quake-style Terminal window -->
+  <section class="quake" id="quake" aria-label="Terminal" hidden>
+    <div class="term-title">
+      <div class="lights small">
+        <button class="tl close" id="q-close" aria-label="Close terminal"></button>
+        <span class="tl min idle"></span><span class="tl zoom idle"></span>
+      </div>
+      <div class="term-name">koriot-lab — lab output — <span id="q-count">0 lines</span></div>
+      <label class="q-follow"><input type="checkbox" id="q-follow" checked> Follow</label>
+      <button class="q-btn" id="q-clear">Clear</button>
+    </div>
+    <div class="term-tabs" id="q-filters" role="group" aria-label="Show output from"></div>
+    <div class="q-out" id="q-out" role="log" aria-live="off"></div>
+    <form class="q-in" id="q-form"><span class="q-prompt">koriot-lab:~ lab$</span><input id="q-input" autocomplete="off" spellcheck="false" aria-label="Command (runs with the lab's adb, emulator, python on PATH)"></form>
+  </section>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

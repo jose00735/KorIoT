@@ -1,7 +1,6 @@
 # Lab captures can hold account data and device keys: never commit them
 lab/captures/
 lab/.cache/
-lab/frida/_agent.js
 node_modules/
 __pycache__/
 *.pyc

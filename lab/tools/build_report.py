@@ -257,7 +257,8 @@ def main() -> None:
                                               encoding="utf-8")
 
     md = [f"# Capture report: {sess.name}", "",
-          f"App: `{args.app or '?'}` {args.app_version}  ·  redacted: {redact_on}  ·  streams: {report['streams']}", "",
+          f"App: `{args.app or '?'}` {args.app_version}  ·  secrets redacted: {'yes' if redact_on else 'NO'}  ·  "
+          + "events: " + (", ".join(f"{k} {v}" for k, v in report["streams"].items()) or "none"), "",
           "## Hosts", ""]
     md += [f"- `{h}` × {n}" for h, n in hosts.most_common(15)]
     md += ["", "## Differentials (what changes between actions)", "",

@@ -8,13 +8,16 @@ New devices are learned, not hard-coded: the **lab** runs the vendor's Android a
 
 | Part | State |
 |---|---|
-| `lab/`: emulator setup, mitmproxy recorder, Frida agent, BLE snoop parser, tagger, report builder | **ready** |
+| `desktop/`: **KorIoT Lab** app (Mavericks-style window, one-click setup, Dock of stages, drop-down Terminal) | **ready** |
+| `lab/`: emulator setup, mitmproxy recorder, Frida agent, BLE snoop parser, tagger, report builder (CLI) | **ready** |
 | `docs/`: architecture and plugin format | plan |
-| Go core, Windows hub (Mavericks skin), Android hub, ESP32 nodes, cloud broker, Alexa | not started |
+| Go core, device dashboards, Android hub, ESP32 nodes, cloud broker, Alexa | not started |
 
 ## Start here
 
-[`lab/README.md`](lab/README.md): one-time setup, then:
+Install **KorIoT Lab** (see [`desktop/README.md`](desktop/README.md)), press **Set Up Everything**, then **Install Vendor App…** and **Capture**. It downloads and configures everything itself.
+
+Prefer the command line? [`lab/README.md`](lab/README.md): one-time setup, then:
 
 ```powershell
 python lab\labctl.py start                 # emulator (Android 13, rooted, mitmproxy CA installed)
