@@ -9,10 +9,10 @@ const icon = (id, cls = "ic") => `<svg class="${cls}" aria-hidden="true"><use hr
 const CHECKLISTS = {
   outlet: ["power on", "power off", "countdown 1 min", "schedule create", "schedule delete", "open energy screen",
     "energy history day", "energy history month", "child lock on", "child lock off", "power-on behaviour",
-    "rename device", "remove device", "pair (add) device"],
+    "rename device"],
   light: ["power on", "power off", "brightness 10%", "brightness 50%", "brightness 100%", "white warm", "white cold",
     "colour red", "colour green", "colour blue", "scene (built-in) 1", "scene (built-in) 2", "music mode",
-    "countdown 1 min", "schedule create", "schedule delete", "rename device", "remove device", "pair (add) device"],
+    "countdown 1 min", "schedule create", "schedule delete", "rename device"],
   speaker: ["connect", "disconnect", "volume up", "volume down", "volume 20%", "volume 80%", "bass boost on",
     "bass boost off", "eq preset 1", "eq preset 2", "eq preset 3", "light/party mode", "play", "pause", "next",
     "battery query", "rename"],
