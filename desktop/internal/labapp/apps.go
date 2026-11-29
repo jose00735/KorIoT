@@ -14,7 +14,7 @@ type App struct {
 // KnownApps are the vendor apps of this home's devices.
 var KnownApps = []App{
 	{Name: "VTA+", Package: "com.smart.vta", Devices: "smart plugs", Kind: "outlet"},
-	{Name: "OZOM 2.0", Package: "com.roc_connect.rocapp.smarthome.ozom", Devices: "RGB bulbs", Kind: "light"},
+	{Name: "OZOM", Package: "com.sodimac.ozomv2", Devices: "RGB bulbs", Kind: "light"},
 	{Name: "eWeLink", Package: "com.coolkit", Devices: "Sonoff", Kind: "outlet"},
 }
 

@@ -300,43 +300,86 @@ rpc.exports = {
   },
 };
 
-// Apps built on Google Play services refuse to start (or nag with an
-// "update Google Play services" dialog) when the emulator's copy is older
-// than they want. Report it as up to date and keep the dialogs away; the
-// emulator still has the real services for what the app actually calls.
-function gms(attempt = 0) {
-  const results = [
-    ["com.google.android.gms.common.GoogleApiAvailability", ["isGooglePlayServicesAvailable"], 0],
-    ["com.google.android.gms.common.GoogleApiAvailabilityLight", ["isGooglePlayServicesAvailable"], 0],
-    ["com.google.android.gms.common.GooglePlayServicesUtil", ["isGooglePlayServicesAvailable"], 0],
-    ["com.google.android.gms.common.GooglePlayServicesUtilLight", ["isGooglePlayServicesAvailable"], 0],
-    ["com.google.android.gms.common.GoogleApiAvailability", ["showErrorDialogFragment", "showErrorNotification"], "skip"],
-    ["com.google.android.gms.common.GooglePlayServicesUtil", ["showErrorDialogFragment", "showErrorNotification"], "skip"],
-  ];
-  let missing = 0;
-  for (const [cls, methods, ret] of results) {
-    let C;
-    try { C = Java.use(cls); } catch (_) { missing++; continue; }
-    for (const m of methods) {
-      if (!C[m]) continue;
-      tryHook(cls.split(".").pop() + "." + m, () => {
-        for (const o of C[m].overloads) {
-          o.implementation = function () {
-            const t = o.returnType.name;
-            if (ret === "skip") return t === "boolean" ? false : undefined;
-            return ret;
-          };
-        }
-      });
-    }
+// Hooks on the app's own classes need its class loader, which doesn't exist
+// yet right after a spawn: run fn now if the app is up (attach), or as soon
+// as Android has created the app (Application.attach), before its content
+// providers and onCreate run.
+function whenAppLoaded(name, fn) {
+  let done = false;
+  const run = (loader) => {
+    if (done) return;
+    done = true;
+    try { fn(loader ? Java.ClassFactory.get(loader) : Java); } catch (e) { emit({ type: "hook", ok: false, name, error: String(e) }); }
+  };
+  try {
+    const app = Java.use("android.app.ActivityThread").currentApplication();
+    if (app) return run(app.getClassLoader());
+  } catch (_) {}
+  tryHook("Application.attach (" + name + ")", () => {
+    const A = Java.use("android.app.Application");
+    const attach = A.attach.overload("android.content.Context");
+    const prev = attach.implementation;
+    attach.implementation = function (ctx) {
+      if (prev) prev.call(this, ctx); else attach.call(this, ctx);
+      run(ctx.getClassLoader());
+    };
+  });
+}
+
+// Neutralise methods by name on a class, if the class is there.
+function stub(factory, cls, methods, ret) {
+  let C;
+  try { C = factory.use(cls); } catch (_) { return false; }
+  for (const m of methods) {
+    if (!C[m]) continue;
+    tryHook(cls.split(".").pop() + "." + m, () => {
+      for (const o of C[m].overloads) {
+        o.implementation = function () {
+          if (typeof ret === "function") return ret.call(this, o, arguments);
+          return o.returnType.name === "boolean" ? (ret === undefined ? false : ret) : ret;
+        };
+      }
+    });
   }
-  // the app's own classes may not be loadable yet right after a spawn
-  if (missing === results.length && attempt < 20) setTimeout(() => Java.perform(() => gms(attempt + 1)), 500);
+  return true;
+}
+
+// Apps built on Google Play services may refuse to start, or nag with an
+// "update Google Play services" dialog, when the emulator's copy is older than
+// they want: report it as up to date. The real services stay available.
+function gms(f) {
+  const ok = (o) => (o.returnType.name === "int" ? 0 : undefined);
+  for (const c of ["GoogleApiAvailability", "GoogleApiAvailabilityLight", "GooglePlayServicesUtil", "GooglePlayServicesUtilLight"]) {
+    stub(f, "com.google.android.gms.common." + c, ["isGooglePlayServicesAvailable"], ok);
+  }
+  for (const c of ["GoogleApiAvailability", "GooglePlayServicesUtil"]) {
+    stub(f, "com.google.android.gms.common." + c, ["showErrorDialogFragment", "showErrorNotification"], false);
+  }
+}
+
+// Google Play's automatic integrity protection ("pairip") checks the app's
+// licence with the Play Store, which the emulator doesn't have, and shows
+// "Something went wrong. Check that Google Play is enabled…". The app is the
+// untouched one from your phone, where that check passes; skip it here.
+function pairip(f) {
+  const checks = ["initializeLicenseCheck", "connectToLicensingService", "checkLicenseInternal",
+    "startPaywallActivity", "startErrorDialogActivity", "handleError"];
+  stub(f, "com.pairip.licensecheck.LicenseClient", checks, undefined);
+  stub(f, "com.pairip.licensecheck3.LicenseClientV3", checks, undefined);
+  for (const cls of ["com.pairip.licensecheck.LicenseActivity", "com.pairip.licensecheck3.LicenseActivity"]) {
+    stub(f, cls, ["onStart"], function (o, args) {
+      o.apply(this, args); // Android insists on the original onStart
+      this.finish();
+    });
+  }
 }
 
 Java.perform(() => {
   unpin();
   crypto();
-  gms();
+  whenAppLoaded("app checks", (f) => {
+    gms(f);
+    pairip(f);
+  });
   emit({ type: "ready" });
 });
