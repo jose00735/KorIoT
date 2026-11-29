@@ -163,18 +163,42 @@ func (e *Engine) PowerOn() error {
 	return err
 }
 
-// PowerOff asks the emulator to shut down.
+// PowerOff asks the emulator to shut down, forcing it if it is frozen.
 func (e *Engine) PowerOff() error {
-	vm := e.VM()
-	if vm.Serial != "" {
+	go e.killEmulator()
+	return nil
+}
+
+// emulatorGone reports whether no emulator process or adb entry is left.
+func (e *Engine) emulatorGone() bool {
+	e.pollVM()
+	return !e.procRunning("emulator") && e.VM().Serial == ""
+}
+
+// killEmulator closes the emulator: politely first, then by force. A frozen
+// emulator ignores "emu kill", so the process tree is killed after a grace period.
+func (e *Engine) killEmulator() {
+	if vm := e.VM(); vm.Serial != "" {
 		e.Log("vm", "cmd", "> adb -s "+vm.Serial+" emu kill")
 		_, _ = e.adbQuick(10*time.Second, vm.Serial, "emu", "kill")
 	}
-	go func() {
-		time.Sleep(8 * time.Second)
-		e.StopProc("emulator")
-	}()
-	return nil
+	for i := 0; i < 8 && !e.emulatorGone(); i++ {
+		time.Sleep(time.Second)
+	}
+	if e.emulatorGone() {
+		return
+	}
+	e.Log("vm", "warn", "the emulator did not close; forcing it")
+	e.StopProc("emulator")
+	for i := 0; i < 4 && !e.emulatorGone(); i++ {
+		time.Sleep(time.Second)
+	}
+	if !e.emulatorGone() {
+		killEmulatorProcesses()
+		for i := 0; i < 10 && !e.emulatorGone(); i++ {
+			time.Sleep(time.Second)
+		}
+	}
 }
 
 // waitBoot blocks until the emulator reports boot_completed.

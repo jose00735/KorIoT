@@ -24,3 +24,8 @@ func interrupt(cmd *exec.Cmd) {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
 	}
 }
+
+// killEmulatorProcesses force-closes emulator processes the lab may not own.
+func killEmulatorProcesses() {
+	_ = exec.Command("pkill", "-9", "-f", "qemu-system-").Run()
+}

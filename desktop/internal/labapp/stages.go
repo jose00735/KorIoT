@@ -528,6 +528,21 @@ func (c *Ctx) bootRooted() (string, error) {
 	return serial, nil
 }
 
+// restartEmulator closes the emulator and cold-boots it again, rooted.
+// "adb reboot" is avoided: with a writable system the emulator can freeze
+// while Android restarts itself, and it then never comes back.
+func (c *Ctx) restartEmulator() (string, error) {
+	c.Info("closing the emulator (a fresh start is more reliable than an Android reboot)")
+	c.e.killEmulator()
+	if !c.e.emulatorGone() {
+		return "", errors.New("the emulator did not close: close its window, then run this stage again")
+	}
+	if err := c.Sleep(2 * time.Second); err != nil {
+		return "", err
+	}
+	return c.bootRooted()
+}
+
 func stageRoot(c *Ctx) error {
 	p := c.e.paths
 	pemData, err := os.ReadFile(filepath.Join(p.MitmConf(), "mitmproxy-ca-cert.pem"))
@@ -540,10 +555,8 @@ func stageRoot(c *Ctx) error {
 	}
 	out, _ := c.adb(serial, "disable-verity")
 	if strings.Contains(strings.ToLower(out), "reboot") {
-		c.Info("verity disabled; rebooting once to apply it")
-		c.adb(serial, "reboot")
-		c.Sleep(8 * time.Second)
-		if serial, err = c.bootRooted(); err != nil {
+		c.Info("verity disabled; restarting the emulator once to apply it")
+		if serial, err = c.restartEmulator(); err != nil {
 			return err
 		}
 	}
@@ -564,10 +577,8 @@ func stageRoot(c *Ctx) error {
 		return fmt.Errorf("could not write the CA into /system (is the emulator started with -writable-system?): %w", err)
 	}
 	c.adb(serial, "shell", "chmod", "644", dst)
-	c.Info("rebooting so Android loads the new system CA")
-	c.adb(serial, "reboot")
-	c.Sleep(8 * time.Second)
-	if serial, err = c.bootRooted(); err != nil {
+	c.Info("restarting the emulator so Android loads the new system CA")
+	if serial, err = c.restartEmulator(); err != nil {
 		return err
 	}
 	if out, _ := c.adb(serial, "shell", "ls", dst); !strings.Contains(out, hash) {

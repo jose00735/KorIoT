@@ -277,14 +277,27 @@ func (c *Ctx) pullPhoneLog(dir, serial string, offset float64) (int, error) {
 		if err != nil {
 			return 0, fmt.Errorf("bug report failed: %w", err)
 		}
-		logs, err = extractSnoopLogs(zipPath, dir)
+		var seen []string
+		logs, seen, err = extractSnoopLogs(zipPath, dir)
 		// the bug report holds far more personal data than the lab needs: keep only the Bluetooth log
 		os.Remove(zipPath)
 		if err != nil {
 			return 0, err
 		}
 		if len(logs) == 0 {
-			return 0, errors.New("the bug report has no Bluetooth log: check that “Enable Bluetooth HCI snoop log” is set to Enabled, turn Bluetooth off and on, repeat the actions, and stop again")
+			if len(seen) == 0 {
+				c.Warn("the bug report has no Bluetooth files at all: this phone's maker leaves them out of bug reports")
+			} else {
+				c.Warn("Bluetooth-related files in the bug report (none is a btsnoop log):")
+				for i, n := range seen {
+					if i == 40 {
+						c.Warn("  … and %d more", len(seen)-40)
+						break
+					}
+					c.Warn("  %s", n)
+				}
+			}
+			return 0, errors.New("the bug report has no Bluetooth log. The terminal lists the Bluetooth files it did contain. Check that “Bluetooth HCI snoop log” is Enabled, turn Bluetooth off and on, repeat the actions, and stop again")
 		}
 		c.OK("Bluetooth log found in the bug report (%d file(s)); the rest of the bug report was deleted", len(logs))
 	}
@@ -301,11 +314,18 @@ func (c *Ctx) pullPhoneLog(dir, serial string, offset float64) (int, error) {
 	return n, nil
 }
 
-// extractSnoopLogs copies every btsnoop log in a bug report zip into dir.
-func extractSnoopLogs(zipPath, dir string) ([]string, error) {
+// btPath matches bug report entries that may hold Bluetooth logs. Makers name
+// them differently: btsnoop_hci.log (AOSP), hci_snoop*.cfa (Qualcomm),
+// BT_HCI_*.cfa under connsys/debuglogger (MediaTek), FS/data/log/bt (Samsung).
+var btPath = regexp.MustCompile(`(?i)snoop|hci|bluetooth|/bt/|connsys|debuglogger`)
+
+// extractSnoopLogs copies every btsnoop log in a bug report zip into dir. A file
+// counts when its content starts with the btsnoop magic, whatever its name.
+// seen lists the Bluetooth-looking entries, for diagnosis when none is a log.
+func extractSnoopLogs(zipPath, dir string) (out []string, seen []string, err error) {
 	z, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return nil, fmt.Errorf("open bug report: %w", err)
+		return nil, nil, fmt.Errorf("open bug report: %w", err)
 	}
 	defer z.Close()
 	type cand struct {
@@ -314,34 +334,46 @@ func extractSnoopLogs(zipPath, dir string) ([]string, error) {
 	}
 	var found []cand
 	for _, f := range z.File {
-		base := strings.ToLower(filepath.Base(f.Name))
-		if strings.Contains(base, "btsnoop") && (strings.HasSuffix(base, ".log") || strings.HasSuffix(base, ".log.last") || strings.HasSuffix(base, ".cfa")) && f.UncompressedSize64 > 16 {
+		if f.FileInfo().IsDir() || !btPath.MatchString(f.Name) {
+			continue
+		}
+		seen = append(seen, fmt.Sprintf("%s (%s)", f.Name, human(int64(f.UncompressedSize64))))
+		if f.UncompressedSize64 <= 16 {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			continue
+		}
+		head := make([]byte, 8)
+		_, err = io.ReadFull(rc, head)
+		rc.Close()
+		if err == nil && string(head) == "btsnoop\x00" {
 			found = append(found, cand{f, f.UncompressedSize64})
 		}
 	}
 	sort.Slice(found, func(i, j int) bool { return found[i].size > found[j].size })
-	var out []string
 	for i, cd := range found {
 		if i == 4 {
 			break
 		}
 		rc, err := cd.f.Open()
 		if err != nil {
-			return out, err
+			return out, seen, err
 		}
 		local := filepath.Join(dir, fmt.Sprintf("phone-btsnoop-%d.log", i))
 		w, err := os.Create(local)
 		if err != nil {
 			rc.Close()
-			return out, err
+			return out, seen, err
 		}
 		_, err = io.Copy(w, rc)
 		rc.Close()
 		w.Close()
 		if err != nil {
-			return out, err
+			return out, seen, err
 		}
 		out = append(out, local)
 	}
-	return out, nil
+	return out, seen, nil
 }

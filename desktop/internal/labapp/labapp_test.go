@@ -112,18 +112,20 @@ func TestExtractSnoopLogs(t *testing.T) {
 	f, _ := os.Create(zp)
 	zw := zip.NewWriter(f)
 	for name, body := range map[string]string{
-		"FS/data/misc/bluetooth/logs/btsnoop_hci.log":      "btsnoop\x00" + strings.Repeat("x", 64),
-		"FS/data/misc/bluetooth/logs/btsnoop_hci.log.last": "btsnoop\x00" + strings.Repeat("y", 32),
-		"bugreport-main.txt":                               "lots of private data",
+		"FS/data/misc/bluetooth/logs/btsnoop_hci.log":       "btsnoop\x00" + strings.Repeat("x", 64),
+		"FS/data/misc/bluetooth/logs/btsnoop_hci.log.last":  "btsnoop\x00" + strings.Repeat("y", 32),
+		"FS/data/misc/bluetooth/logs/hci_snoop20261128.cfa": "btsnoop\x00" + strings.Repeat("z", 16),
+		"FS/data/misc/bluetooth/bt_config.conf":             "[Info] not a log at all",
+		"bugreport-main.txt":                                "lots of private data",
 	} {
 		w, _ := zw.Create(name)
 		w.Write([]byte(body))
 	}
 	zw.Close()
 	f.Close()
-	logs, err := extractSnoopLogs(zp, dir)
-	if err != nil || len(logs) != 2 {
-		t.Fatalf("logs=%v err=%v", logs, err)
+	logs, seen, err := extractSnoopLogs(zp, dir)
+	if err != nil || len(logs) != 3 || len(seen) != 4 {
+		t.Fatalf("logs=%v seen=%v err=%v", logs, seen, err)
 	}
 	if data, _ := os.ReadFile(logs[0]); !strings.HasPrefix(string(data), "btsnoop") || len(data) != 72 {
 		t.Fatalf("largest log first, got %d bytes", len(data))
