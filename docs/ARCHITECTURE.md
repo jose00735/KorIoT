@@ -103,17 +103,20 @@ Plugins are hot-installable: the hub watches its `plugins/` folder and the UI ca
 
 The same core runs in three places, with different jobs:
 
-| Place | Role | Build |
-|---|---|---|
-| **Raspberry Pi Zero 2 W** (home hub, planned) | **Leader**: always on at home; owns automations, the event log, energy history, vendor accounts and device keys; controls devices on local routes; one connection to the broker | `cmd/korhub`, `linux/arm64`, systemd service |
-| **PC** (Windows) | **Development and test host**, and until the Pi exists, the leader itself. Holds the project, builds the hub binary and deploys it to the Pi; afterwards a follower with dashboards | `desktop/` |
-| **Phone** (Android) | Follower and remote control; leader only when no home hub exists | `android/` |
+| Place | Category today | Later | Build |
+|---|---|---|---|
+| **PC** (Windows) | **Main hub** (active): automations, activity log, energy history, vendor accounts and device keys; also the Lab and the builder of the Pi hub | Standby hub, dashboards and the Lab | `desktop/` |
+| **Master's phone** (Android) | **Standby hub**: passive while the PC leads (its commands go through the PC); takes the lead when the PC is off | Standby hub | `android/` |
+| **Raspberry Pi Zero 2 W** | Not installed yet | **Main hub**: always on; serves the same web UI to any browser on the LAN | `cmd/korhub`, `linux/arm64`, systemd service |
+| **Family phones** | Peers: control their granted devices directly and report what they did | Same | `android/` |
+
+Leadership moves between hubs with a signed **lease** (epochs, hand-over, catch-up); the master can exchange the main role at any time. Full design: [PEERS.md](PEERS.md).
 
 - **Build and deploy from the PC:** the desktop app's **Hubs** section cross-compiles `korhub` for the Pi (Go needs no toolchain beyond itself for `GOOS=linux GOARCH=arm64`), copies it with the plugins over SSH, installs or updates the systemd unit and restarts it. The first time, it also offers to prepare the SD card's first-boot settings (Wi-Fi, hostname, SSH key) so the Pi needs no screen or keyboard.
 - **Config sync:** homes, rooms, devices (with their keys), automations and settings live in one versioned config (`core/store`). The PC pushes it to the Pi when deploying; after that the Pi is authoritative: every change (from any app) goes through its API, and the PC mirrors it every 30 s into its own standby hub, so it can take over. A write must name the version it was based on; a stale write is rejected and the app reloads, so two apps never silently overwrite each other. Keys travel only to paired clients holding the hub token; displays get a redacted copy. *(Today the pairing link is the token and traffic on the home network is plain HTTP; TLS between paired apps comes with the broker work.)*
 - **Independence:** the Pi keeps running automations, schedules and history with the PC off and the phone away. The PC and phone keep their last copy, so they can still show state and control devices locally if the Pi is down.
 - **Pairing:** the leader shows (or the PC prints, for the headless Pi) `koriot://pair?hub=<id>&addr=<ip:port>&secret=<32 bytes>`; the other app scans or pastes it and both derive an API token from the secret. On the LAN they find each other with mDNS `_koriot._tcp`; away from home they meet on the broker.
-- **Failover:** if the leader's heartbeat is missing for 2 minutes, a follower at home takes over automations until the leader returns.
+- **Failover:** if the active hub's lease (renewed every 30 s, valid 90 s) lapses on both the LAN and the relay, the standby with the highest priority takes over with a higher epoch; when the main hub returns it catches up and takes the lease back (see [PEERS.md](PEERS.md) §1).
 - **Safety timers live in the devices:** limits such as an outlet's max on-time are also written into the device's own countdown or schedule data points when the device has them, so they hold even if every hub is down.
 - **Pi Zero 2 W notes:** write energy samples in batches (SD card wear); a high-endurance card and a 5 V 2.5 A supply; Wi-Fi and Bluetooth share one radio, so distant Bluetooth devices go through an ESP32 node.
 
@@ -139,7 +142,7 @@ The current route is shown on each device tile (home, hub, cloud), so a slow com
 
 ### Users and rooms
 
-Family phones as peers, shared devices at other sites, and passwordless sign-in with the phone's fingerprint are designed in [PEERS.md](PEERS.md).
+Family phones as peers (direct device control with an activity log), shared devices at other sites, hub categories and hand-over, the free relays, the shared web UI and passwordless sign-in with the phone's fingerprint are designed in [PEERS.md](PEERS.md).
 
 Roles: `owner` (everything), `member` (assigned rooms, can run scenes), `guest` (assigned rooms, switch only). Every API call and every MQTT command is checked against the caller's role and the device's room. Tenants get `member` on their room only.
 
