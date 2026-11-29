@@ -131,3 +131,14 @@ func TestExtractSnoopLogs(t *testing.T) {
 		t.Fatalf("largest log first, got %d bytes", len(data))
 	}
 }
+
+func TestJadxBinVersionedExe(t *testing.T) {
+	root := t.TempDir()
+	e := &Engine{paths: Paths{Tools: root}}
+	dir := filepath.Join(root, "jadx")
+	os.MkdirAll(filepath.Join(dir, "jre", "bin"), 0o755)
+	os.WriteFile(filepath.Join(dir, "jadx-gui-1.5.7.exe"), []byte("x"), 0o755)
+	if got := jadxBin(e); filepath.Base(got) != "jadx-gui-1.5.7.exe" {
+		t.Fatalf("got %q", got)
+	}
+}

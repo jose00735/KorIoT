@@ -882,8 +882,14 @@ func (c *Ctx) uploadedAPKs() ([]string, error) {
 // ---------- jadx ----------
 
 func jadxBin(e *Engine) string {
-	for _, cand := range []string{"jadx-gui.exe", filepath.Join("bin", "jadx-gui.bat"), filepath.Join("bin", "jadx-gui")} {
-		if p := filepath.Join(e.paths.Tools, "jadx", cand); exists(p) {
+	dir := filepath.Join(e.paths.Tools, "jadx")
+	// the Windows bundle names the program with its version: jadx-gui-1.5.7.exe
+	if m, _ := filepath.Glob(filepath.Join(dir, "jadx-gui*.exe")); len(m) > 0 {
+		sort.Strings(m)
+		return m[len(m)-1]
+	}
+	for _, cand := range []string{filepath.Join("bin", "jadx-gui.bat"), filepath.Join("bin", "jadx-gui")} {
+		if p := filepath.Join(dir, cand); exists(p) {
 			return p
 		}
 	}
