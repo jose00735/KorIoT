@@ -543,6 +543,7 @@ function renderReport() {
         <button class="btn" id="rep-copy" ${S.reportMd ? "" : "disabled"}>${icon("copy")}Copy</button>
         <span class="muted" style="font-size:11px">Attach capture-report.md to Claude and ask for a KorIoT plugin.</span>
       </div>
+      <div id="found-box"></div>
       <article class="md" id="rep-md">${S.reportMd ? md(S.reportMd) : `<div class="empty"><b>No report for this session yet</b><span>Build it to see what changed between your tagged actions. Bluetooth logs from the bridge are merged automatically.</span></div>`}</article>
     </div></div>`
     : `<div class="empty">${mavIcon("report", 64)}<b>No captures yet</b><span>Start one from the Capture tab. Each session gets a folder under ${esc(S.snap.paths.Captures)}.</span><button class="btn primary" data-act="tab:capture">${icon("record")}Go to Capture</button></div>`;
@@ -550,6 +551,39 @@ function renderReport() {
   if ($("#rep-build")) $("#rep-build").onclick = buildReport;
   if ($("#rep-open")) $("#rep-open").onclick = () => act(() => api("/api/open", { what: "session", session: S.reportSession }));
   if ($("#rep-copy")) $("#rep-copy").onclick = async () => { await navigator.clipboard.writeText(S.reportMd).catch(() => {}); setStatus("Report copied to the clipboard"); };
+  if (sel) renderFound(sel);
+}
+
+// devices whose ID and key appear in the capture: add them to Home in one click.
+// Keys stay on this PC (they are never in capture-report.md).
+async function renderFound(session) {
+  const box = $("#found-box"); if (!box) return;
+  let found;
+  try { found = await api("/api/desk/found/" + encodeURIComponent(session)); } catch { box.innerHTML = ""; return; }
+  if (S.reportSession !== session || !$("#found-box")) return;
+  if (!found.length) { box.innerHTML = ""; return; }
+  const rooms = await api("/api/home/state").then((st) => st.rooms || []).catch(() => []);
+  box.innerHTML = `<div class="found">
+    <div class="found-h">${mavIcon("home", 32)}<div><b>Devices in this capture</b><span>Their IDs and local keys were in the app's traffic. Add them to Home: the hub finds their IP address and protocol on your Wi-Fi by itself. The keys stay on this PC and the hub.</span></div></div>
+    <table class="list"><thead><tr><th>Name</th><th>Device ID</th><th>Type</th><th>Key</th><th style="width:130px">Room</th><th style="width:150px"></th></tr></thead><tbody>
+    ${found.map((d, i) => `<tr><td><b>${esc(d.name || d.remote_id)}</b><br><span class="muted">${esc(d.vendor === "tuya" ? "Tuya" : d.vendor === "ewelink" ? "eWeLink" : d.vendor)}${d.category ? " · " + esc(d.category) : ""}</span></td>
+      <td><code>${esc(d.remote_id)}</code></td>
+      <td>${d.plugin ? esc(d.plugin_name) : `<span class="muted">${d.vendor === "ewelink" ? "eWeLink support comes with its driver" : "no plugin yet"}</span>`}</td>
+      <td><span class="muted">${d.key_len} characters</span></td>
+      <td>${d.in_home ? "" : `<select class="input" data-room="${i}"><option value="">No room</option>${rooms.map((r) => `<option>${esc(r)}</option>`).join("")}</select>`}</td>
+      <td>${d.in_home ? (d.key_changed ? `<button class="btn" data-found="${i}">Update Key</button>` : `<span class="val s-done">${icon("check", "status-ic")}In Home</span>`)
+        : `<button class="btn primary" data-found="${i}" ${d.plugin ? "" : "disabled"}>Add to Home</button>`}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  $$("[data-found]", box).forEach((b) => (b.onclick = () => {
+    const d = found[+b.dataset.found]; const room = $(`[data-room="${b.dataset.found}"]`, box);
+    b.disabled = true;
+    act(async () => {
+      await api("/api/desk/found/" + encodeURIComponent(session) + "/add", { remote_id: d.remote_id, name: d.name, room: room ? room.value : "", plugin: d.plugin });
+      setStatus(d.in_home ? `Updated ${d.name}'s key` : `Added ${d.name} to Home: the hub is looking for it on your Wi-Fi`);
+      if (window.Home) Home.reload();
+      renderFound(session);
+    }, d.in_home ? "The key could not be updated." : "The device could not be added.").finally(() => { b.disabled = false; });
+  }));
 }
 async function loadReport() {
   if (!S.reportSession) { renderReport(); return; }

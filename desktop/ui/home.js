@@ -247,7 +247,7 @@ const Home = (() => {
 
 
   function statusLine(d) {
-    if (d.meta && d.meta.error) return `<span class="t-err">${esc(cap(d.meta.error))}</span>`;
+    if (d.meta && d.meta.error) return `<span class="${/^looking for it/i.test(d.meta.error) ? "muted" : "t-err"}">${esc(cap(d.meta.error))}</span>`;
     if (!d.online) return "Connecting…";
     const parts = [];
     if (has(d, "switch")) parts.push(isOn(d) ? "On" : "Off");
@@ -316,6 +316,9 @@ const Home = (() => {
     if (has(d, "color_temp")) ctrl.push(`<label class="ds-row"><span>White</span><input type="range" min="2700" max="6500" step="100" id="ds-ct" class="ct" value="${Math.round(val(d, "color_temp", "kelvin") || 4000)}"><b data-f="ct">${Math.round(val(d, "color_temp", "kelvin") || 0)} K</b></label>`);
     if (has(d, "color")) ctrl.push(`<div class="ds-row"><span>Colour</span><div class="swatches">${[0, 30, 55, 120, 190, 230, 280, 320].map((hue) => `<button class="sw" data-h="${hue}" style="background:hsl(${hue} 90% 55%)" aria-label="Hue ${hue}"></button>`).join("")}</div></div>
       <label class="ds-row"><span></span><input type="range" min="0" max="359" id="ds-hue" class="hue" value="${Math.round(val(d, "color", "h") || 0)}"></label>`);
+    if (has(d, "child_lock")) ctrl.push(`<div class="ds-row"><span>Child lock</span><button class="tm-switch ${val(d, "child_lock", "on") ? "on" : ""}" id="ds-lock" role="switch" aria-checked="${!!val(d, "child_lock", "on")}" aria-label="Child lock"><span class="tm-off">OFF</span><span class="tm-on">ON</span><span class="tm-knob"></span></button><b class="muted">the device's own button does nothing</b></div>`);
+    if (has(d, "power_on_state")) ctrl.push(`<div class="ds-row"><span>After a power cut</span><select class="input" id="ds-pon">${[["off", "Stay off"], ["on", "Turn on"], ["last", "As it was"]].map(([k, l]) => `<option value="${k}" ${val(d, "power_on_state", "state") === k ? "selected" : ""}>${l}</option>`).join("")}</select><b></b></div>`);
+    if (has(d, "indicator")) ctrl.push(`<div class="ds-row"><span>Status light</span><select class="input" id="ds-ind">${[["relay", "Shows on/off"], ["position", "Night light"], ["off", "Off"]].map(([k, l]) => `<option value="${k}" ${val(d, "indicator", "mode") === k ? "selected" : ""}>${l}</option>`).join("")}</select><b></b></div>`);
     if (has(d, "countdown")) ctrl.push(`<div class="ds-row"><span>Timer</span><select class="input" id="ds-cd">${[[0, "Off"], [300, "5 min"], [900, "15 min"], [1800, "30 min"], [3600, "1 hour"], [7200, "2 hours"]].map(([s, l]) => `<option value="${s}">${l}</option>`).join("")}</select><b data-f="cd">${val(d, "countdown", "seconds") > 0 ? "turns " + (isOn(d) ? "off" : "on") + " in " + fmtDur(val(d, "countdown", "seconds")) : ""}</b></div>`);
     const meter = has(d, "power_meter") ? `<div class="ds-meter"><div><span>Power</span><b data-f="w">${fmtW(watts(d) || 0)}</b></div><div><span>Voltage</span><b data-f="v">${val(d, "power_meter", "volts") ? val(d, "power_meter", "volts").toFixed(1) + " V" : "—"}</b></div><div><span>Current</span><b data-f="a">${val(d, "power_meter", "amps") !== undefined ? val(d, "power_meter", "amps").toFixed(3) + " A" : "—"}</b></div></div>
       <div class="ds-chart" id="ds-chart"><span class="muted">Loading the last 24 hours…</span></div>` : "";
@@ -325,7 +328,7 @@ const Home = (() => {
         <label class="field"><span>Name</span><input class="input" id="ds-name" value="${esc(d.name)}"></label>
         <label class="field"><span>Room</span><select class="input" id="ds-room"><option value="">No room</option>${rooms.map((r) => `<option ${r === d.room ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></label>
       </div>
-      <p class="muted ds-info">${esc(pluginName(d.plugin))}${d.meta && d.meta.route ? ` · reached over ${esc({ local: "your home Wi-Fi", ble: "Bluetooth", cloud: "the vendor cloud" }[d.meta.route] || d.meta.route)}` : ""}${d.demo ? " · simulated" : ""}<br><span data-f="err" class="t-err">${d.meta && d.meta.error ? esc(cap(d.meta.error)) : ""}</span></p></div>`;
+      <p class="muted ds-info">${esc(pluginName(d.plugin))}${d.meta && d.meta.route ? ` · reached over ${esc({ local: "your home Wi-Fi", ble: "Bluetooth", cloud: "the vendor cloud" }[d.meta.route] || d.meta.route)}` : ""}${d.demo ? " · simulated" : ""}<br><span data-f="err" class="${d.meta && /^looking for it/i.test(d.meta.error || "") ? "muted" : "t-err"}">${d.meta && d.meta.error ? esc(cap(d.meta.error)) : ""}</span></p></div>`;
     localDialog(hsheet(KIND_ICON[d.kind] ? KIND_ICON[d.kind][isOn(d) ? 1 : 0] : "device", d.name, body, `<button class="btn danger left" id="ds-remove">Remove…</button><button class="btn" id="ds-close">Done</button>`, true),
       (dl, close) => {
         const done = () => { H.sheetDev = null; close(); };
@@ -344,6 +347,9 @@ const Home = (() => {
         const hue = $("#ds-hue", dl); if (hue) hue.onchange = () => command(id, "color", "set", { h: +hue.value, s: 100, v: Math.max(20, val(dev(id), "brightness", "level") || 100) });
         $$(".sw", dl).forEach((b) => (b.onclick = () => { if (hue) hue.value = b.dataset.h; command(id, "color", "set", { h: +b.dataset.h, s: 100, v: 100 }); }));
         const cd = $("#ds-cd", dl); if (cd) cd.onchange = () => command(id, "countdown", "set", { seconds: +cd.value });
+        const lk = $("#ds-lock", dl); if (lk) lk.onclick = () => { lk.classList.toggle("on"); command(id, "child_lock", "set", { on: !val(dev(id), "child_lock", "on") }); };
+        const pon = $("#ds-pon", dl); if (pon) pon.onchange = () => command(id, "power_on_state", "set", { state: pon.value });
+        const ind = $("#ds-ind", dl); if (ind) ind.onchange = () => command(id, "indicator", "set", { mode: ind.value });
         if (has(d, "power_meter")) hapi(`/energy/${encodeURIComponent(id)}?range=24h&buckets=96`).then((e) => {
           const c = $("#ds-chart", dl); if (c) { c.innerHTML = (e.points.length > 1 ? chartSVG(e.points, e.from, e.to, 520, 120, false) : `<p class="muted">The chart fills in as the hub records a reading every minute.</p>`) + `<div class="ds-sum">${e.kwh.toFixed(3)} kWh in 24 h · ${money(e.cost, e.currency)} · peak ${fmtW(e.peak_w)}</div>`; bindChart(c, e.points); }
         }).catch(() => { const c = $("#ds-chart", dl); if (c) c.innerHTML = ""; });
@@ -360,6 +366,9 @@ const Home = (() => {
     if (val(d, "power_meter", "amps") !== undefined) set("a", val(d, "power_meter", "amps").toFixed(3) + " A");
     if (val(d, "brightness", "level") !== undefined) set("bright", Math.round(val(d, "brightness", "level")) + "%");
     if (val(d, "color_temp", "kelvin") !== undefined) set("ct", Math.round(val(d, "color_temp", "kelvin")) + " K");
+    const lk = $("#ds-lock", dl); if (lk) lk.classList.toggle("on", !!val(d, "child_lock", "on"));
+    const pon = $("#ds-pon", dl); if (pon && document.activeElement !== pon && val(d, "power_on_state", "state")) pon.value = val(d, "power_on_state", "state");
+    const ind = $("#ds-ind", dl); if (ind && document.activeElement !== ind && val(d, "indicator", "mode")) ind.value = val(d, "indicator", "mode");
     const cd = val(d, "countdown", "seconds");
     set("cd", cd > 0 ? `turns ${isOn(d) ? "off" : "on"} in ${fmtDur(cd)}` : "");
     set("err", d.meta && d.meta.error ? cap(d.meta.error) : "");

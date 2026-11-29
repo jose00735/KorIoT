@@ -22,6 +22,8 @@ const (
 	CapClimate     = "climate"
 	CapIRRemote    = "ir_remote"
 	CapChildLock   = "child_lock"
+	CapPowerOn     = "power_on_state" // what the device does when power returns: off, on, last
+	CapIndicator   = "indicator"      // status light: relay (follows the switch), position, off
 )
 
 // KnownCapabilities lists every capability type the core understands.
@@ -29,6 +31,7 @@ var KnownCapabilities = map[string]bool{
 	CapSwitch: true, CapBrightness: true, CapColor: true, CapColorTemp: true,
 	CapLightEffect: true, CapPowerMeter: true, CapCountdown: true, CapVolume: true,
 	CapEqualizer: true, CapClimate: true, CapIRRemote: true, CapChildLock: true,
+	CapPowerOn: true, CapIndicator: true,
 }
 
 // State is the capability-level state of a device: capability -> field -> value.

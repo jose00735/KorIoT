@@ -82,6 +82,32 @@ func (m *Manager) DeskHandler() http.Handler {
 		}
 		writeJSON(w, map[string]bool{"ok": true})
 	})
+	mux.HandleFunc("GET /found/{session}", func(w http.ResponseWriter, r *http.Request) {
+		found, err := m.Found(r.PathValue("session"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, found)
+	})
+	mux.HandleFunc("POST /found/{session}/add", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			RemoteID string `json:"remote_id"`
+			Name     string `json:"name"`
+			Room     string `json:"room"`
+			Plugin   string `json:"plugin"`
+		}
+		if err := decode(r, &b); err != nil {
+			fail(w, err)
+			return
+		}
+		id, err := m.AddFound(r.PathValue("session"), b.RemoteID, b.Name, b.Room, b.Plugin)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, map[string]string{"id": id})
+	})
 	return mux
 }
 

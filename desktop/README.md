@@ -16,6 +16,10 @@ One Mavericks-style window with two sections, switched with **Home · Lab** at t
 
 The toolbar adds **Add Device** (simulated outlet/bulb, or a Tuya device with its IP, device ID, local key and protocol 3.3/3.4/3.5), **Scan** (listens 8 s for Tuya devices on the Wi-Fi; Windows may ask once to allow KorIoT on private networks), **New Rule**, and the active hub. **Action › Home Settings…** sets the home's name, electricity price, currency and rooms.
 
+### From a Lab capture to Home
+
+When a capture contains the app's device list (with Frida on, it does for Tuya apps like VTA+), **Lab › Report** shows **Devices in this capture**: name, device ID, suggested type and key length, with **Add to Home**. The hub then finds each Tuya device's IP address and protocol version on the Wi-Fi from the device's own announcements (and again if the router gives it a new address). If a device was re-paired, the same table offers **Update Key**. Keys never go into `capture-report.md`.
+
 ### Raspberry Pi as the hub
 
 **Hubs › Set Up Raspberry Pi** walks through four guided steps, with output in the Terminal:

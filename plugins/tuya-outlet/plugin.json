@@ -1,0 +1,21 @@
+{
+  "schema": "koriot.plugin/v1",
+  "id": "tuya-outlet",
+  "name": "Smart outlet",
+  "version": "0.1.0",
+  "vendors": ["VTA+", "Tuya Smart", "Smart Life"],
+  "driver": "tuya-local",
+  "routes": { "local": "tuya-local" },
+  "kind": "outlet",
+  "match": { "tuya_category": ["cz"], "product_ids": ["kmsjeqp6slxdjgyd"] },
+  "options": { "version": "3.3" },
+  "capabilities": [
+    { "type": "switch",         "bind": { "key": "1",  "kind": "bool" } },
+    { "type": "countdown",      "bind": { "key": "9",  "kind": "int", "unit": "s" } },
+    { "type": "power_on_state", "bind": { "key": "38", "kind": "enum", "map": { "off": "off", "on": "on", "last": "memory" } } },
+    { "type": "indicator",      "bind": { "key": "40", "kind": "enum", "map": { "relay": "relay", "position": "pos", "off": "none" } } },
+    { "type": "child_lock",     "bind": { "key": "41", "kind": "bool" } }
+  ],
+  "provenance": { "capture": "2026-11-29-vta-account (VTA+ 1.2.4, Frida)", "confidence": "captured" },
+  "notes": "VTA+ smart plug, product kmsjeqp6slxdjgyd (Tuya category cz, no power metering). Captured: switch_1 = DP 1 (the app sent {\"1\":true}/{\"1\":false}), countdown_1 = DP 9 in seconds 0-86400 (sent {\"9\":60} and {\"9\":0}), relay_status = DP 38 reported as off/memory/on, light_mode = DP 40 relay/pos/none, child_lock = DP 41. DPs 42-44 (cycle_time, random_time, switch_inching) are encoded schedules, not mapped. The cloud sends commands over MQTT protocol 2.2 with the same DPs; the local protocol version comes from the device's broadcast."
+}

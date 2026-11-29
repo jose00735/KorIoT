@@ -136,7 +136,7 @@ func (c *Conn) setOnline(on bool, err error) {
 func (c *Conn) session() error {
 	addr := c.addr()
 	if addr == "" {
-		return errors.New("no IP address yet: scan the network or enter it")
+		return errors.New("looking for it on your Wi-Fi (the hub listens for its announcements)")
 	}
 	nc, err := net.DialTimeout("tcp", addr, 5*time.Second)
 	if err != nil {

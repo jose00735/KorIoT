@@ -10,7 +10,7 @@ New devices are learned, not hard-coded: the **lab** runs the vendor's Android a
 |---|---|
 | `desktop/`: **KorIoT** for Windows: one Mavericks-style window with **Home** (devices, energy, automations, hubs) and **Lab** | **ready** (0.6.0) |
 | `core/`: the hub (Go): plugins, Tuya local driver 3.3/3.4/3.5, simulator, energy history, automations, API; `korhub` for the Raspberry Pi | **ready**; Tuya driver still to confirm on hardware |
-| `plugins/`: simulated outlet and bulb; generic Tuya metering outlet and RGB+CCT bulb | first set; VTA+ plugin comes from its capture report |
+| `plugins/`: **VTA+ smart outlet** (from a Lab capture), generic Tuya metering outlet and RGB+CCT bulb, simulated outlet and bulb | VTA+ outlet captured; to confirm on the device |
 | Raspberry Pi Zero 2 W as the home hub: built, deployed and synced from the PC app | **ready**, to try on the Pi |
 | `lab/`: emulator setup, mitmproxy recorder, Frida agent, BLE snoop parser, tagger, report builder (CLI) | **ready** |
 | `docs/`: architecture and plugin format | current |

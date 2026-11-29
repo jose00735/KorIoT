@@ -52,6 +52,7 @@ type Info struct {
 }
 
 type devRT struct {
+	since   time.Time // when it was opened or last changed online state
 	cfg     store.DeviceConfig
 	m       *plugin.Manifest
 	conn    driver.Conn
@@ -75,6 +76,7 @@ type Hub struct {
 	subs    map[int]chan model.Event
 	nextSub int
 	wg      sync.WaitGroup
+	kick    chan struct{}
 }
 
 // New opens the hub's data directory.
@@ -93,7 +95,7 @@ func New(o Options) (*Hub, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &Hub{opts: o, store: st, hist: hr, devs: map[string]*devRT{}, subs: map[int]chan model.Event{}}
+	h := &Hub{opts: o, store: st, hist: hr, devs: map[string]*devRT{}, subs: map[int]chan model.Event{}, kick: make(chan struct{}, 1)}
 	h.info = Info{ID: o.ID, Name: o.Name, Version: Version, Role: o.Role, Platform: runtime.GOOS + "/" + runtime.GOARCH,
 		StartedAt: time.Now().UTC(), Drivers: driver.Names()}
 	h.rules = automation.New(env{h})
@@ -104,9 +106,11 @@ func New(o Options) (*Hub, error) {
 func (h *Hub) Start() {
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	h.reconcile()
-	h.wg.Add(1)
+	h.wg.Add(2)
 	go h.loop()
+	go h.discoverLoop()
 	h.hist.Prune(time.Now())
+	h.kickDiscovery()
 }
 
 // Stop closes devices and writes pending history.
@@ -200,6 +204,7 @@ func (h *Hub) UpdateConfig(base int64, by string, fn func(*store.Config) error) 
 		return c, err
 	}
 	h.reconcile()
+	h.kickDiscovery()
 	h.publish(model.Event{Type: "config", Time: time.Now(), Data: c.Version})
 	return c, nil
 }
@@ -298,7 +303,7 @@ func sameConn(a, b store.DeviceConfig) bool {
 
 func (h *Hub) open(dc store.DeviceConfig) {
 	m := h.opts.Plugins[dc.Plugin]
-	rt := &devRT{cfg: dc, m: m}
+	rt := &devRT{cfg: dc, m: m, since: time.Now()}
 	rt.dev = model.Device{ID: dc.ID, Name: dc.Name, Room: dc.Room, Plugin: dc.Plugin, State: model.State{}, Meta: map[string]string{}}
 	if m == nil {
 		rt.lastErr = "no plugin " + dc.Plugin
@@ -368,6 +373,9 @@ func (h *Hub) onOnline(id string, rt *devRT, on bool, err error) {
 	if h.devs[id] != rt {
 		h.mu.Unlock()
 		return
+	}
+	if rt.dev.Online != on {
+		rt.since = time.Now()
 	}
 	rt.dev.Online = on
 	if err != nil {
@@ -602,7 +610,7 @@ type Found struct {
 
 // Discover listens for Tuya devices on the local network.
 func (h *Hub) Discover(ctx context.Context) ([]Found, error) {
-	fs, err := tuya.Discover(ctx, 8*time.Second)
+	fs, err := h.listen(ctx)
 	if err != nil {
 		return nil, err
 	}

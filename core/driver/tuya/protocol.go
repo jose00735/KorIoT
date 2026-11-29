@@ -384,3 +384,15 @@ func DecodeBroadcast(pkt []byte) ([]byte, error) {
 	}
 	return nil, errors.New("not a Tuya broadcast")
 }
+
+// EncodeBroadcast builds a discovery datagram as a device sends it (for tests
+// and simulators): 3.5 devices use the 6699 framing, older ones 55AA.
+func EncodeBroadcast(payload []byte, version string) []byte {
+	ret := []byte{0, 0, 0, 0}
+	if version == "3.5" {
+		f, _ := pack6699(udpKey, 0, 0x13, append(ret, payload...), nil)
+		return f
+	}
+	enc, _ := ecbEncrypt(udpKey, payload, true)
+	return pack55AA(0, 0x13, append(ret, enc...), nil)
+}

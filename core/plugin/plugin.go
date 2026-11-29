@@ -234,6 +234,10 @@ func defaultField(capability string) string {
 		return "preset"
 	case model.CapColor:
 		return "hsv"
+	case model.CapPowerOn:
+		return "state"
+	case model.CapIndicator:
+		return "mode"
 	}
 	return "value"
 }
