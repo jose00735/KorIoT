@@ -139,6 +139,8 @@ The current route is shown on each device tile (home, hub, cloud), so a slow com
 
 ### Users and rooms
 
+Family phones as peers, shared devices at other sites, and passwordless sign-in with the phone's fingerprint are designed in [PEERS.md](PEERS.md).
+
 Roles: `owner` (everything), `member` (assigned rooms, can run scenes), `guest` (assigned rooms, switch only). Every API call and every MQTT command is checked against the caller's role and the device's room. Tenants get `member` on their room only.
 
 ## MQTT topic scheme
