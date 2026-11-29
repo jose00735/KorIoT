@@ -187,6 +187,9 @@ def main() -> None:
     sess = Path(args.session)
     redact_on = not args.no_redact
 
+    frida_all = load(sess / "frida.jsonl")
+    hooks_failed = [e for e in frida_all if e.get("type") == "hook" and not e.get("ok")]
+    appchecks = [e for e in frida_all if e.get("type") == "appcheck"]
     tags = [t for t in load(sess / "tags.jsonl") if t.get("type") in ("tag", "stop")]
     marks = [t for t in load(sess / "tags.jsonl") if t.get("type") == "mark"]
     events = []
@@ -258,6 +261,8 @@ def main() -> None:
         "marks": marks,
         "differentials": differentials,
         "untagged_count": len(untagged),
+        "app_checks": appchecks[:300],
+        "hooks_failed": [{"name": e.get("name"), "error": str(e.get("error", ""))[:200]} for e in hooks_failed],
     }
     (sess / "capture-report.json").write_text(json.dumps(report, indent=1, ensure_ascii=False, default=str),
                                               encoding="utf-8")
@@ -286,6 +291,30 @@ def main() -> None:
             md.append(f"- … {len(w['events']) - 25} more in capture-report.json")
         md.append("")
     md += [f"Untagged events: {len(untagged)} (background traffic, kept out of the report).", ""]
+    if appchecks:
+        md += ["## What the app checked about itself", "",
+               "Screens it opened, services it tried to reach, and what it asked Android about Google Play.", ""]
+        for e in appchecks[:80]:
+            what = e.get("what")
+            if what == "activity":
+                it = e.get("intent") or {}
+                md.append(f"- screen `{e.get('name')}`" + (f" (action {it.get('action')})" if it.get("action") else ""))
+            elif what == "bindService":
+                it = e.get("intent") or {}
+                md.append(f"- connect to service `{it.get('action') or it.get('component')}` in `{it.get('package')}` → {e.get('result')}")
+            elif what in ("class missing", "method missing", "app class loader ready", "closed licence screen"):
+                md.append(f"- {what}" + (f": `{e.get('name')}`" if e.get("name") else ""))
+            else:
+                md.append(f"- {what}(`{str(e.get('arg', ''))[:80]}`) → `{str(e.get('result'))[:80]}`")
+            st = e.get("stack") or []
+            app_frames = [f for f in st if not f.startswith(("at android.", "at java.", "at com.android.", "at dalvik."))]
+            if app_frames and what not in ("class missing", "method missing"):
+                md.append(f"  - from `{app_frames[0][3:]}`")
+        md.append("")
+    if hooks_failed:
+        md += ["## Frida hooks that didn't attach", ""]
+        md += [f"- `{e.get('name')}`: {str(e.get('error', '')).splitlines()[0][:140]}" for e in hooks_failed]
+        md.append("")
     (sess / "capture-report.md").write_text("\n".join(md), encoding="utf-8")
     print(f"wrote {sess / 'capture-report.json'} and capture-report.md "
           f"({len(windows)} tags, {len(events)} events, {sum(len(v) for v in differentials.values())} differentials)")

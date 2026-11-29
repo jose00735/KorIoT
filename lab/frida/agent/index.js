@@ -329,9 +329,15 @@ function whenAppLoaded(name, fn) {
 // Neutralise methods by name on a class, if the class is there.
 function stub(factory, cls, methods, ret) {
   let C;
-  try { C = factory.use(cls); } catch (_) { return false; }
+  try { C = factory.use(cls); } catch (_) {
+    emit({ type: "appcheck", what: "class missing", name: cls });
+    return false;
+  }
   for (const m of methods) {
-    if (!C[m]) continue;
+    if (!C[m]) {
+      emit({ type: "appcheck", what: "method missing", name: cls + "." + m });
+      continue;
+    }
     tryHook(cls.split(".").pop() + "." + m, () => {
       for (const o of C[m].overloads) {
         o.implementation = function () {
@@ -374,10 +380,71 @@ function pairip(f) {
   }
 }
 
+// What the app asks Android about itself and Google Play, whichever library
+// does the asking (names inside the app may be obfuscated; Android's aren't).
+// Each answer is logged as an "appcheck" event in frida.jsonl.
+function appChecks() {
+  const intentInfo = (i) => {
+    if (!i) return null;
+    const c = i.getComponent();
+    return { action: i.getAction() ? String(i.getAction()) : null, package: i.getPackage() ? String(i.getPackage()) : null,
+      component: c ? String(c.flattenToShortString()) : null };
+  };
+  tryHook("Activity.performCreate (trace)", () => {
+    const A = Java.use("android.app.Activity");
+    for (const o of A.performCreate.overloads) {
+      o.implementation = function () {
+        const name = String(this.getClass().getName());
+        emit({ type: "appcheck", what: "activity", name, intent: intentInfo(this.getIntent()), stack: stack() });
+        const r = o.apply(this, arguments);
+        // Play's licence screen ("Something went wrong… Check that Google Play is enabled"): close it
+        if (/^com\.pairip\.licensecheck/.test(name)) {
+          emit({ type: "appcheck", what: "closed licence screen", name });
+          this.finish();
+        }
+        return r;
+      };
+    }
+  });
+  tryHook("ContextImpl.bindService (trace)", () => {
+    const C = Java.use("android.app.ContextImpl");
+    for (const o of C.bindService.overloads) {
+      o.implementation = function () {
+        const r = o.apply(this, arguments);
+        emit({ type: "appcheck", what: "bindService", intent: intentInfo(arguments[0]), result: r, stack: stack() });
+        return r;
+      };
+    }
+  });
+  tryHook("PackageManager queries (trace)", () => {
+    const P = Java.use("android.app.ApplicationPackageManager");
+    const watch = (m) => {
+      if (!P[m]) return;
+      for (const o of P[m].overloads) {
+        o.implementation = function () {
+          const arg = arguments.length ? String(arguments[0]) : "";
+          let r, err = null, thrown = null;
+          try { r = o.apply(this, arguments); } catch (e) { thrown = e; err = String(e); }
+          if (/vending|gms|google|\.licensing/.test(arg) || m.indexOf("Install") >= 0) {
+            emit({ type: "appcheck", what: m, arg, result: err ? "throws " + err.split("\n")[0] : r === null || r === undefined ? null : String(r).slice(0, 200), stack: stack() });
+          }
+          if (thrown) throw thrown; // the app's own NameNotFoundException handling still applies
+          // the app came from the Play Store as far as it can tell
+          if (m === "getInstallerPackageName") return "com.android.vending";
+          return r;
+        };
+      }
+    };
+    ["getPackageInfo", "getApplicationInfo", "getInstallerPackageName", "getInstallSourceInfo", "getApplicationEnabledSetting", "resolveService", "queryIntentServices"].forEach(watch);
+  });
+}
+
 Java.perform(() => {
   unpin();
   crypto();
+  appChecks();
   whenAppLoaded("app checks", (f) => {
+    emit({ type: "appcheck", what: "app class loader ready" });
     gms(f);
     pairip(f);
   });
