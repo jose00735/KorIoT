@@ -388,3 +388,4 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 .notice.pulling { align-items: center; background: linear-gradient(#f3f8ff, #e3eefc); border-color: #a9c4ea; }
 .aqua-progress.wide { width: 260px; margin-top: 6px; }
 .sheet .body.guide { font-size: 12.5px; line-height: 1.6; }
+.tokens .tok-sep { flex-basis: 100%; height: 0; }

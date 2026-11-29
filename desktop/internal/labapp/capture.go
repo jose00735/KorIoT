@@ -245,7 +245,7 @@ func (e *Engine) Tag(typ, device, action, kind, note string) error {
 	if err != nil {
 		return err
 	}
-	label := map[string]string{"tag": "▶ " + device + " · " + action, "stop": "■ idle", "mark": "✱ mark " + note}[typ]
+	label := map[string]string{"tag": "▶ " + device + " · " + action, "stop": "■ action finished", "mark": "✱ mark " + note}[typ]
 	e.Log("capture", "info", label)
 	e.bus.Publish(Event{T: "capture", Data: c.State()})
 	return nil

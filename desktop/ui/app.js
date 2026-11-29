@@ -21,6 +21,9 @@ const CHECKLISTS = {
   tv: ["power", "volume up", "volume down", "mute", "channel up", "input/source", "home", "back", "ok", "app launch"],
   account: ["login", "logout", "open home list", "open device list", "refresh", "share device", "app start (cold)"],
 };
+// app-level actions, offered whatever the device kind (logging in happens in every session)
+const APP_ACTIONS = ["app start (cold)", "login", "logout", "open device list"];
+const actionsFor = (kind) => [...new Set([...APP_ACTIONS, ...CHECKLISTS[kind]])];
 const KIND_LABEL = { outlet: "Smart plug / outlet", light: "Bulb / RGB light", speaker: "Speaker", climate: "Air conditioner", tv: "TV", account: "Account & device list" };
 const STATUS_TEXT = { pending: "Not started", done: "Done", running: "Running…", waiting: "Needs you", failed: "Failed", skipped: "Skipped" };
 const STATUS_ICON = { done: "check", running: "gear", waiting: "alert", failed: "x" };
@@ -463,15 +466,15 @@ function renderCapture() {
         ${cur ? `<div><b>${esc(cur.action)}</b><div class="since">${esc(cur.device || "no device label")} · since ${new Date(cur.ts * 1000).toLocaleTimeString("en-GB")} · do it ${where}</div></div>`
               : `<div><b>Idle</b><div class="since">Click an action, then do it ${where}</div></div>`}
         <span class="spacer"></span>
-        <button class="btn" id="tag-stop" ${cur ? "" : "disabled"}>Stop Action</button>
+        <button class="btn ${cur ? "primary" : ""}" id="tag-stop" ${cur ? "" : "disabled"} title="The action is over: what the app sends from now on is background traffic">${icon("check")}Action Finished</button>
         <button class="btn" id="tag-mark">${icon("tag")}Mark Moment</button>
       </div></div>
-      <div class="tokens" role="group" aria-label="Actions">${CHECKLISTS[S.kind].map((a) => `<button class="token ${cur && cur.action === a ? "on" : ""} ${done.has(a) ? "done" : ""}" data-tag="${esc(a)}">${esc(a)}</button>`).join("")}</div>
+      <div class="tokens" role="group" aria-label="Actions">${actionsFor(S.kind).map((a, i) => `${i === APP_ACTIONS.length ? '<span class="tok-sep" aria-hidden="true"></span>' : ""}<button class="token ${cur && cur.action === a ? "on" : ""} ${done.has(a) ? "done" : ""}" data-tag="${esc(a)}">${esc(a)}</button>`).join("")}</div>
       <div class="custom-row"><input class="input" id="tag-custom" placeholder="Another action, e.g. scene ‘Reading’"><button class="btn" id="tag-custom-go">Start Action</button></div>
-      <p class="hint" style="margin-top:12px">One change at a time. Click the action, do it ${where}, wait about 3 seconds, then the next one.</p>
+      <p class="hint" style="margin-top:12px">One change at a time. Click the action, do it ${where}, wait about 3 seconds, then the next one. For long ones (logging in, pairing, scrolling a history), click <b>Action Finished</b> when it is done.</p>
     </div><div>
       <div class="group counters" id="cap-counters"></div>
-      <div class="history"><table class="list"><thead><tr><th>Time</th><th>Action</th></tr></thead><tbody>${(c.history || []).slice().reverse().slice(0, 80).map((h) => `<tr><td>${new Date(h.ts * 1000).toLocaleTimeString("en-GB")}</td><td>${h.type === "tag" ? esc(`${h.device ? h.device + " · " : ""}${h.action}`) : h.type === "stop" ? '<span class="muted">idle</span>' : "mark " + esc(h.note)}</td></tr>`).join("")}</tbody></table></div>
+      <div class="history"><table class="list"><thead><tr><th>Time</th><th>Action</th></tr></thead><tbody>${(c.history || []).slice().reverse().slice(0, 80).map((h) => `<tr><td>${new Date(h.ts * 1000).toLocaleTimeString("en-GB")}</td><td>${h.type === "tag" ? esc(`${h.device ? h.device + " · " : ""}${h.action}`) : h.type === "stop" ? '<span class="muted">finished</span>' : "mark " + esc(h.note)}</td></tr>`).join("")}</tbody></table></div>
     </div></div>`;
   } else if (c && !c.active) {
     const csrc = c.source || "emulator";
