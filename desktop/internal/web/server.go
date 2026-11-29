@@ -330,7 +330,8 @@ func (s *Server) routes() {
 			return
 		}
 		p := s.eng.Paths()
-		target := map[string]string{"captures": p.Captures, "lab": p.Root, "cache": p.Cache}[req.What]
+		home, _ := os.UserHomeDir()
+		target := map[string]string{"captures": p.Captures, "lab": p.Root, "cache": p.Cache, "downloads": filepath.Join(home, "Downloads")}[req.What]
 		if req.What == "session" {
 			if strings.ContainsAny(req.Session, `/\`) || strings.Contains(req.Session, "..") {
 				fail(w, errors.New("bad session"))

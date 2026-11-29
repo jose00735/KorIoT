@@ -53,7 +53,41 @@ func (m *Manifest) ToRaw(cmd model.Command, current model.State) (Raw, error) {
 			return out, nil
 		}
 		field := defaultField(cmd.Capability)
+		if b.Kind == "tuya_light_level" {
+			lv, ok := model.ToFloat(params["level"])
+			if !ok {
+				return nil, fmt.Errorf("brightness.set needs param \"level\"")
+			}
+			lv = clamp(lv, 1, 100)
+			switch current.String(cmd.Capability, "mode") {
+			case "colour":
+				h, _ := current.Float(model.CapColor, "h")
+				sat, ok := current.Float(model.CapColor, "s")
+				if !ok {
+					sat = 100
+				}
+				out[b.ColourKey] = EncodeTuyaHSV(h, sat, lv)
+			case "white", "":
+				out[b.Key] = int(math.Round(f64(b.RawMin, 10) + lv/100*(f64(b.RawMax, 1000)-f64(b.RawMin, 10))))
+			default: // a scene or music mode: back to white at that brightness
+				out[b.ModeKey] = "white"
+				out[b.Key] = int(math.Round(f64(b.RawMin, 10) + lv/100*(f64(b.RawMax, 1000)-f64(b.RawMin, 10))))
+			}
+			return out, nil
+		}
 		if cmd.Capability == model.CapColor {
+			if _, has := params["v"]; !has && b.Kind == "tuya_hsv_hex" {
+				p := map[string]any{}
+				for k, v := range params {
+					p[k] = v
+				}
+				if v, ok := current.Float(model.CapColor, "v"); ok && v > 0 {
+					p["v"] = v
+				} else if v, ok := current.Float(model.CapBrightness, "level"); ok && v > 0 {
+					p["v"] = v
+				}
+				params = p
+			}
 			raw, err := encodeValue(b, cmd.Capability, params)
 			if err != nil {
 				return nil, err
@@ -104,9 +138,36 @@ func (m *Manifest) FromRaw(raw Raw) model.State {
 		st[c][f] = v
 	}
 	for _, spec := range m.Capabilities {
+		if spec.Bind != nil && spec.Bind.Kind == "tuya_light_level" {
+			b := spec.Bind
+			mode := ""
+			if mv, ok := raw[b.ModeKey]; ok {
+				mode = fmt.Sprint(mv)
+				set(spec.Type, "mode", mode)
+			}
+			if cs, ok := raw[b.ColourKey].(string); ok && mode == "colour" {
+				if _, _, val, err := DecodeTuyaHSV(cs); err == nil {
+					set(spec.Type, "level", math.Round(val))
+				}
+			} else if wv, ok := model.ToFloat(raw[b.Key]); ok && mode != "colour" {
+				lo, hi := f64(b.RawMin, 10), f64(b.RawMax, 1000)
+				set(spec.Type, "level", math.Round((clamp(wv, lo, hi)-lo)/(hi-lo)*100))
+			}
+			continue
+		}
 		if spec.Bind != nil {
 			v, ok := raw[spec.Bind.Key]
 			if !ok {
+				continue
+			}
+			if spec.Type == model.CapLightEffect && spec.Bind.Map != nil {
+				name := "custom"
+				for k, r := range spec.Bind.Map {
+					if fmt.Sprint(r) == fmt.Sprint(v) {
+						name = k
+					}
+				}
+				set(spec.Type, "effect", name)
 				continue
 			}
 			if spec.Bind.Kind == "bytes_hex" {

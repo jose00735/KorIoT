@@ -66,3 +66,48 @@ func TestVTAOutletPlugin(t *testing.T) {
 		}
 	}
 }
+
+func TestOZOMBulbPlugin(t *testing.T) {
+	ms, errs := plugin.LoadFS(plugins.FS, "plugins")
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	m := ms["tuya-bulb-rgbcct"]
+	// colour mode, as the bulb reported after "brightness 50%"
+	colour := m.FromRaw(plugin.Raw{"20": true, "21": "colour", "22": 1000.0, "23": 0.0, "24": "00e303e801f6"})
+	if colour["brightness"]["mode"] != "colour" || colour["brightness"]["level"] != 50.0 || colour["color"]["h"] != 227.0 {
+		t.Fatalf("colour state %v", colour)
+	}
+	white := m.FromRaw(plugin.Raw{"20": true, "21": "white", "22": 505.0, "23": 1000.0, "24": "00e303e801f6"})
+	if white["brightness"]["level"] != 50.0 || white["color_temp"]["kelvin"] != 6500.0 {
+		t.Fatalf("white state %v", white)
+	}
+	scene := m.FromRaw(plugin.Raw{"21": "scene", "25": "030e0d0000000000000001f401f4"})
+	if scene["light_effect"]["effect"] != "Leisure" {
+		t.Fatalf("scene state %v", scene)
+	}
+	if st := m.FromRaw(plugin.Raw{"25": "0b0e0d0000000000000001f401f4"}); st["light_effect"]["effect"] != "custom" {
+		t.Fatalf("custom scene %v", st)
+	}
+	for _, c := range []struct {
+		name string
+		st   model.State
+		cmd  model.Command
+		want plugin.Raw
+	}{
+		{"power", white, model.Command{Capability: "switch", Action: "set", Params: map[string]any{"on": false}}, plugin.Raw{"20": false}},
+		{"warm white", white, model.Command{Capability: "color_temp", Action: "set", Params: map[string]any{"kelvin": 2700.0}}, plugin.Raw{"21": "white", "23": 0}},
+		{"cold white", white, model.Command{Capability: "color_temp", Action: "set", Params: map[string]any{"kelvin": 6500.0}}, plugin.Raw{"21": "white", "23": 1000}},
+		{"white brightness", white, model.Command{Capability: "brightness", Action: "set", Params: map[string]any{"level": 100.0}}, plugin.Raw{"22": 1000}},
+		{"colour brightness", colour, model.Command{Capability: "brightness", Action: "set", Params: map[string]any{"level": 100.0}}, plugin.Raw{"24": "00e303e803e8"}},
+		{"scene brightness", scene, model.Command{Capability: "brightness", Action: "set", Params: map[string]any{"level": 10.0}}, plugin.Raw{"21": "white", "22": 109}},
+		{"green keeps level", colour, model.Command{Capability: "color", Action: "set", Params: map[string]any{"h": 130.0, "s": 100.0}}, plugin.Raw{"21": "colour", "24": "008203e801f6"}},
+		{"scene", white, model.Command{Capability: "light_effect", Action: "set", Params: map[string]any{"effect": "Read"}}, plugin.Raw{"21": "scene", "25": "010e0d0000000000000003e801f4"}},
+		{"countdown", white, model.Command{Capability: "countdown", Action: "set", Params: map[string]any{"seconds": 60.0}}, plugin.Raw{"26": 60}},
+	} {
+		raw, err := m.ToRaw(c.cmd, c.st)
+		if err != nil || fmt.Sprint(raw) != fmt.Sprint(c.want) {
+			t.Errorf("%s: got %v %v, want %v", c.name, raw, err, c.want)
+		}
+	}
+}

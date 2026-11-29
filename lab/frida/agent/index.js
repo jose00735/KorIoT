@@ -338,6 +338,27 @@ function whenAppLoaded(name, fn) {
   });
 }
 
+// A method's return type, whichever way Frida spells it ("int" or "I").
+const isType = (o, cls, sig) => o.returnType.className === cls || o.returnType.name === cls || o.returnType.name === sig;
+
+// The emulator gets an IPv6 address but no IPv6 route through the Lab's
+// tunnel, so connections to IPv6 answers time out (10 s each) before apps
+// fall back to IPv4. Hand out the IPv4 answers only, when there are any.
+function preferIPv4() {
+  tryHook("InetAddress.getAllByName (IPv4 first)", () => {
+    const IA = Java.use("java.net.InetAddress");
+    const I4 = Java.use("java.net.Inet4Address");
+    const o = IA.getAllByName.overload("java.lang.String");
+    o.implementation = function (host) {
+      const all = o.call(this, host);
+      const v4 = [];
+      for (let i = 0; i < all.length; i++) if (I4.class.isInstance(all[i])) v4.push(all[i]);
+      if (!v4.length || v4.length === all.length) return all;
+      return Java.array("java.net.InetAddress", v4);
+    };
+  });
+}
+
 // Neutralise methods by name on a class, if the class is there.
 function stub(factory, cls, methods, ret) {
   let C;
@@ -354,7 +375,7 @@ function stub(factory, cls, methods, ret) {
       for (const o of C[m].overloads) {
         o.implementation = function () {
           if (typeof ret === "function") return ret.call(this, o, arguments);
-          return o.returnType.name === "boolean" ? (ret === undefined ? false : ret) : ret;
+          return isType(o, "boolean", "Z") ? (ret === undefined ? false : ret) : ret;
         };
       }
     });
@@ -366,7 +387,7 @@ function stub(factory, cls, methods, ret) {
 // "update Google Play services" dialog, when the emulator's copy is older than
 // they want: report it as up to date. The real services stay available.
 function gms(f) {
-  const ok = (o) => (o.returnType.name === "int" ? 0 : undefined);
+  const ok = (o) => (isType(o, "int", "I") ? 0 : undefined);
   for (const c of ["GoogleApiAvailability", "GoogleApiAvailabilityLight", "GooglePlayServicesUtil", "GooglePlayServicesUtilLight"]) {
     stub(f, "com.google.android.gms.common." + c, ["isGooglePlayServicesAvailable"], ok);
   }
@@ -659,6 +680,7 @@ Java.perform(() => {
   hideRootJava();
   noLicenceExit();
   netErrors();
+  preferIPv4();
   appChecks();
   whenAppLoaded("app checks", (f) => {
     emit({ type: "appcheck", what: "app class loader ready" });

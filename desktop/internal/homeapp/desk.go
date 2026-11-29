@@ -109,6 +109,18 @@ func (m *Manager) DeskHandler() http.Handler {
 		writeJSON(w, map[string]string{"id": id})
 	})
 	m.vendorRoutes(mux)
+	mux.HandleFunc("POST /net/save-pcap", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Recorded bool `json:"recorded"`
+		}
+		decode(r, &b)
+		path, n, err := m.SavePCAP(b.Recorded)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, map[string]any{"path": path, "bytes": n})
+	})
 	return mux
 }
 

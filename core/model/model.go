@@ -69,6 +69,12 @@ func (s State) Bool(capability, field string) bool {
 	return v
 }
 
+// String reads a string field, "" when missing.
+func (s State) String(capability, field string) string {
+	v, _ := s[capability][field].(string)
+	return v
+}
+
 // Float reads a numeric field.
 func (s State) Float(capability, field string) (float64, bool) {
 	return ToFloat(s[capability][field])
@@ -147,6 +153,8 @@ const (
 	EvScene       = "scene"
 	EvEnergy      = "energy.sample"
 	EvRule        = "rule.fired"
+	EvTrace       = "trace"  // a readable step: command, device frame, cloud call
+	EvPacket      = "packet" // bytes sent to or received from a device
 )
 
 // Event is something that happened in the hub.

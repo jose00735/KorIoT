@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"github.com/jose00735/koriot/core/netlog"
 	"strings"
 	"sync"
 	"time"
@@ -103,5 +104,37 @@ func (h *Hub) locate(want map[string]bool) {
 func (h *Hub) listen(ctx context.Context) ([]tuya.Found, error) {
 	discMu.Lock()
 	defer discMu.Unlock()
-	return tuya.Discover(ctx, 10*time.Second)
+	told := map[string]bool{}
+	return tuya.DiscoverWith(ctx, 10*time.Second, func(from, local string, data []byte, f *tuya.Found) {
+		info := "Tuya broadcast"
+		if f != nil {
+			info = "Tuya broadcast from " + f.ID + " (protocol " + f.Version + ")"
+		}
+		dev := h.deviceByRemote(f)
+		h.net.AddPacket(netlog.Packet{Proto: "udp", Dir: "in", Local: local, Remote: from, Data: data, Info: info, Device: dev})
+		if f != nil && !told[f.ID] {
+			told[f.ID] = true
+			name := ""
+			if dev != "" {
+				if d, ok := h.Device(dev); ok {
+					name = d.Name
+				}
+			}
+			h.net.AddTrace(netlog.Trace{Dir: "in", Layer: "discovery", Device: dev, Name: name,
+				Title:  "heard " + f.ID + " at " + f.IP,
+				Fields: map[string]any{"device_id": f.ID, "ip": f.IP, "protocol": f.Version, "product": f.ProductKey, "port": local}})
+		}
+	})
+}
+
+func (h *Hub) deviceByRemote(f *tuya.Found) string {
+	if f == nil {
+		return ""
+	}
+	for _, d := range h.store.Get().Devices {
+		if d.RemoteID == f.ID {
+			return d.ID
+		}
+	}
+	return ""
 }

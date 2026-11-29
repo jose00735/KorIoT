@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,6 +64,18 @@ func TestHubThroughAPI(t *testing.T) {
 	}
 	if code := call("POST", "/command", map[string]any{"device_id": added.ID, "capability": "switch", "action": "set", "params": map[string]any{"on": true}}, nil); code != 200 {
 		t.Fatalf("command %d", code)
+	}
+	var netv struct {
+		Traces []struct{ Layer, Title, Device string }
+	}
+	call("GET", "/net", nil, &netv)
+	var cmdT, devT bool
+	for _, x := range netv.Traces {
+		cmdT = cmdT || (x.Layer == "command" && strings.Contains(x.Title, `switch.set {"on":true} → {"1":true}`))
+		devT = devT || (x.Layer == "device" && strings.Contains(x.Title, `set {"1":true}`))
+	}
+	if !cmdT || !devT {
+		t.Fatalf("console traces %+v", netv.Traces)
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {

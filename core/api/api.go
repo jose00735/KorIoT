@@ -17,6 +17,7 @@ import (
 
 	"github.com/jose00735/koriot/core/hub"
 	"github.com/jose00735/koriot/core/model"
+	"github.com/jose00735/koriot/core/netlog"
 	"github.com/jose00735/koriot/core/store"
 )
 
@@ -57,6 +58,30 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		writeJSON(w, found)
+	})
+	m.HandleFunc("GET /net", func(w http.ResponseWriter, r *http.Request) {
+		tr, pk := s.H.Net().Recent()
+		writeJSON(w, map[string]any{"traces": tr, "packets": pk, "status": s.H.Net().Status()})
+	})
+	m.HandleFunc("POST /net/record", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			On bool `json:"on"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, s.H.Net().Record(b.On))
+	})
+	m.HandleFunc("POST /net/clear", func(w http.ResponseWriter, r *http.Request) {
+		s.H.Net().Clear()
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	m.HandleFunc("GET /net/pcap", func(w http.ResponseWriter, r *http.Request) {
+		pk := s.H.Net().Packets(r.URL.Query().Get("recorded") != "0")
+		w.Header().Set("Content-Type", "application/vnd.tcpdump.pcap")
+		w.Header().Set("Content-Disposition", "attachment; filename=\"koriot-"+time.Now().Format("20060102-150405")+".pcap\"")
+		netlog.WritePCAP(w, pk)
 	})
 	m.HandleFunc("POST /alerts/dismiss", func(w http.ResponseWriter, r *http.Request) {
 		s.H.DismissAlerts()

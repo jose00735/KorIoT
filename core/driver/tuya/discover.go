@@ -19,6 +19,15 @@ type Found struct {
 // Discover listens for Tuya broadcasts (UDP 6666, 6667, 7000) for d.
 // Devices announce themselves every few seconds; 10 s finds them all.
 func Discover(ctx context.Context, d time.Duration) ([]Found, error) {
+	return DiscoverWith(ctx, d, nil)
+}
+
+// Heard is called for every broadcast received: who sent it, on which
+// port, the raw bytes, and what it said (nil when it couldn't be read).
+type Heard func(from, local string, data []byte, f *Found)
+
+// DiscoverWith is Discover, reporting every broadcast to heard.
+func DiscoverWith(ctx context.Context, d time.Duration, heard Heard) ([]Found, error) {
 	ctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
 	var mu sync.Mutex
@@ -48,15 +57,18 @@ func Discover(ctx context.Context, d time.Duration) ([]Found, error) {
 					continue
 				}
 				payload, err := DecodeBroadcast(buf[:n])
-				if err != nil {
-					continue
-				}
 				var f Found
-				if json.Unmarshal(payload, &f) != nil || f.ID == "" {
+				if err != nil || json.Unmarshal(payload, &f) != nil || f.ID == "" {
+					if heard != nil {
+						heard(from.String(), pc.LocalAddr().String(), buf[:n], nil)
+					}
 					continue
 				}
 				if f.IP == "" {
 					f.IP = from.IP.String()
+				}
+				if heard != nil {
+					heard(from.String(), pc.LocalAddr().String(), buf[:n], &f)
 				}
 				mu.Lock()
 				seen[f.ID] = f

@@ -56,3 +56,6 @@ func (e *Engine) Recheck(id string) {
 
 // Context is the stage's context (cancelled by the Cancel button).
 func (c *Ctx) Context() context.Context { return c.ctx }
+
+// Emit sends an event of type t to the UI.
+func (e *Engine) Emit(t string, data any) { e.bus.Publish(Event{T: t, Data: data}) }

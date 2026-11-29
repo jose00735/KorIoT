@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 	"github.com/jose00735/koriot/core/driver/tuya"
 	"github.com/jose00735/koriot/core/history"
 	"github.com/jose00735/koriot/core/model"
+	"github.com/jose00735/koriot/core/netlog"
 	"github.com/jose00735/koriot/core/plugin"
 	"github.com/jose00735/koriot/core/store"
 
@@ -28,7 +30,7 @@ import (
 )
 
 // Version of the core.
-const Version = "0.6.0"
+const Version = "0.9.0"
 
 // Options configure a hub.
 type Options struct {
@@ -59,10 +61,12 @@ type devRT struct {
 	dev     model.Device
 	route   string
 	lastErr string
+	raw     plugin.Raw // every raw value the device has reported, merged
 }
 
 // Hub is a running home.
 type Hub struct {
+	net     *netlog.Log
 	opts    Options
 	info    Info
 	store   *store.Store
@@ -96,6 +100,14 @@ func New(o Options) (*Hub, error) {
 		return nil, err
 	}
 	h := &Hub{opts: o, store: st, hist: hr, devs: map[string]*devRT{}, subs: map[int]chan model.Event{}, kick: make(chan struct{}, 1)}
+	h.net = &netlog.Log{
+		OnTrace: func(t netlog.Trace) {
+			h.publish(model.Event{Type: model.EvTrace, DeviceID: t.Device, Time: t.Time, Data: t})
+		},
+		OnPacket: func(p netlog.Packet) {
+			h.publish(model.Event{Type: model.EvPacket, DeviceID: p.Device, Time: p.Time, Data: p})
+		},
+	}
 	h.info = Info{ID: o.ID, Name: o.Name, Version: Version, Role: o.Role, Platform: runtime.GOOS + "/" + runtime.GOARCH,
 		StartedAt: time.Now().UTC(), Drivers: driver.Names()}
 	h.rules = automation.New(env{h})
@@ -340,6 +352,14 @@ func (h *Hub) open(dc store.DeviceConfig) {
 		Update: func(raw plugin.Raw) { h.onRaw(id, rt, raw) },
 		Online: func(on bool, err error) { h.onOnline(id, rt, on, err) },
 		Log:    func(f string, a ...any) { h.opts.Logf("%s: %s", dc.Name, fmt.Sprintf(f, a...)) },
+		Trace: func(t netlog.Trace) {
+			t.Device, t.Name = id, dc.Name
+			h.net.AddTrace(t)
+		},
+		Packet: func(p netlog.Packet) {
+			p.Device = id
+			h.net.AddPacket(p)
+		},
 	})
 	if err != nil {
 		h.setErr(dc.ID, err.Error())
@@ -388,15 +408,24 @@ func (h *Hub) onOnline(id string, rt *devRT, on bool, err error) {
 }
 
 func (h *Hub) onRaw(id string, rt *devRT, raw plugin.Raw) {
-	st := rt.m.FromRaw(raw)
+	st := rt.m.FromRaw(raw) // what this report changed (history, rules)
 	now := time.Now()
 	h.mu.Lock()
 	if h.devs[id] != rt {
 		h.mu.Unlock()
 		return
 	}
+	// some capabilities depend on several raw values (a light's brightness is
+	// in its white or its colour value, by mode): map the merged raw state
+	if rt.raw == nil {
+		rt.raw = plugin.Raw{}
+	}
+	for k, v := range raw {
+		rt.raw[k] = v
+	}
+	full := rt.m.FromRaw(rt.raw)
 	wasOn := rt.dev.State.Bool(model.CapSwitch, "on")
-	rt.dev.State.Merge(st)
+	rt.dev.State.Merge(full)
 	rt.dev.Online = true
 	rt.lastErr = ""
 	rt.dev.UpdatedAt = now
@@ -498,9 +527,16 @@ func (h *Hub) Command(ctx context.Context, cmd model.Command) error {
 		return errors.New("the device is not connected yet")
 	}
 	raw, err := rt.m.ToRaw(cmd, st)
+	ct := netlog.Trace{Dir: "out", Layer: "command", Device: cmd.DeviceID, Name: rt.cfg.Name,
+		Title:  cmd.Capability + "." + cmd.Action + " " + compactJSON(cmd.Params),
+		Fields: map[string]any{"plugin": rt.m.ID, "capability": cmd.Capability, "action": cmd.Action, "params": cmd.Params, "raw": raw}}
 	if err != nil {
+		ct.Err = err.Error()
+		h.net.AddTrace(ct)
 		return err
 	}
+	ct.Title += " → " + compactJSON(raw)
+	h.net.AddTrace(ct)
 	if len(raw) == 0 {
 		return nil
 	}
@@ -695,3 +731,14 @@ func (e env) Device(id string) (model.Device, bool)              { return e.h.De
 func (e env) Command(ctx context.Context, c model.Command) error { return e.h.Command(ctx, c) }
 func (e env) Alert(a model.Alert)                                { e.h.RaiseAlert(a) }
 func (e env) Logf(f string, a ...any)                            { e.h.opts.Logf(f, a...) }
+
+func compactJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(b)
+}
+
+// Net is the hub's trace and packet log.
+func (h *Hub) Net() *netlog.Log { return h.net }

@@ -6,6 +6,7 @@
 <title>KorIoT</title>
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="console.css">
 <script src="mavicons.js"></script>
 </head>
 <body>
@@ -134,7 +135,7 @@
     </div>
   </footer>
   <footer class="wbottom"><span id="status-text">Ready</span><span class="aqua-progress" id="status-progress" hidden><span></span></span>
-    <span class="status-right"><span class="vm-status home-only" id="mb-hub"><span class="dot"></span><span id="hub-pill-text">Hub: This PC</span></span><span class="vm-status lab-only" id="mb-vm"><span class="dot"></span><span id="vm-pill-text">koriot-lab: Off</span></span><span class="sep"></span>Press <kbd>`</kbd> for the Terminal</span></footer>
+    <span class="status-right"><span class="vm-status home-only" id="mb-hub"><span class="dot"></span><span id="hub-pill-text">Hub: This PC</span></span><span class="vm-status lab-only" id="mb-vm"><span class="dot"></span><span id="vm-pill-text">koriot-lab: Off</span></span><span class="sep"></span><button class="sb-btn" data-act="console" title="Console (Ctrl+Shift+` or F2)">Console</button><span class="sep"></span>Press <kbd>`</kbd> for the Terminal</span></footer>
 
   <div class="sheet-layer" id="dialog" hidden></div>
 
@@ -154,6 +155,45 @@
     <form class="q-in" id="q-form"><span class="q-prompt">koriot-lab:~ lab$</span><input id="q-input" autocomplete="off" spellcheck="false" aria-label="Command (runs with the lab's adb, emulator, python on PATH)"></form>
   </section>
 
+  <!-- Console: rises from the bottom; left what KorIoT says, right the bytes on the wire -->
+  <section class="console hiding" id="console" aria-label="Console" hidden>
+    <div class="term-title cn-title">
+      <div class="lights small">
+        <button class="tl close" id="cn-close" aria-label="Close console"></button>
+        <span class="tl min idle"></span><span class="tl zoom idle"></span>
+      </div>
+      <div class="term-name">KorIoT Console — what goes to your devices and clouds</div>
+      <label class="q-follow"><input type="checkbox" id="cn-beats"> Heartbeats</label>
+    </div>
+    <div class="cn-split" id="cn-split">
+      <div class="cn-pane">
+        <div class="cn-bar">
+          <b>Activity</b>
+          <span class="cn-seg" id="cn-layers" role="group" aria-label="Show">
+            <button data-l="all" aria-pressed="true">All</button><button data-l="command" aria-pressed="false">Commands</button><button data-l="device" aria-pressed="false">Devices</button><button data-l="cloud" aria-pressed="false">Clouds</button><button data-l="discovery" aria-pressed="false">Discovery</button>
+          </span>
+          <input class="cn-search" id="cn-q" placeholder="Filter" aria-label="Filter activity" spellcheck="false">
+          <button class="q-btn" id="cn-clear">Clear</button>
+        </div>
+        <div class="cn-out" id="cn-traces" role="log" aria-live="off"></div>
+      </div>
+      <div class="cn-divider" id="cn-div" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
+      <div class="cn-pane">
+        <div class="cn-bar">
+          <b>Network</b>
+          <button class="q-btn cn-rec" id="cn-rec"><span class="rd"></span>Record</button>
+          <button class="q-btn" id="cn-save" title="Save the recording (or the recent packets) as a .pcap for Wireshark">Save .pcap</button>
+          <button class="q-btn" id="cn-pclear">Clear</button>
+          <span class="cn-recinfo" id="cn-recinfo"></span>
+          <input class="cn-search" id="cn-pq" placeholder="Filter" aria-label="Filter packets" spellcheck="false">
+        </div>
+        <div class="cn-phead"><span>Time</span><span></span><span>Proto</span><span>Remote</span><span class="n">Bytes</span><span>What</span></div>
+        <div class="cn-out cn-packets" id="cn-packets" role="log" aria-live="off"></div>
+        <div class="cn-hex" id="cn-hex" hidden></div>
+      </div>
+    </div>
+  </section>
+
   <div class="popover" id="stage-pop" hidden></div>
 
   <!-- resize handles for the frameless window -->
@@ -164,5 +204,6 @@
 </div>
 <script src="app.js"></script>
 <script src="home.js"></script>
+<script src="console.js"></script>
 </body>
 </html>

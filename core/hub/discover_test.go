@@ -44,6 +44,15 @@ func TestDiscoveryFillsAddress(t *testing.T) {
 		out.Write(pkt)
 		cfg := h.Config()
 		if d, _ := cfg.Device("pump"); d.Address == "192.168.1.77" && d.Version == "3.4" {
+			// the console saw the broadcast, named after the device
+			tr, pk := h.Net().Recent()
+			heard := false
+			for _, x := range tr {
+				heard = heard || (x.Layer == "discovery" && x.Device == "pump" && x.Name == "Pump")
+			}
+			if !heard || len(pk) == 0 || pk[0].Proto != "udp" || pk[0].Device != "pump" {
+				t.Fatalf("console: traces %+v packets %d", tr, len(pk))
+			}
 			return
 		}
 		time.Sleep(300 * time.Millisecond)

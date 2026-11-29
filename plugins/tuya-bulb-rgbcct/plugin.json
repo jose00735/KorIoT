@@ -2,22 +2,34 @@
   "schema": "koriot.plugin/v1",
   "id": "tuya-bulb-rgbcct",
   "name": "RGB+CCT bulb",
-  "version": "0.1.0",
-  "vendors": ["Dairu", "VTA+", "Tuya Smart", "Smart Life"],
+  "version": "0.2.0",
+  "vendors": ["OZOM", "Dairu", "VTA+", "Tuya Smart", "Smart Life"],
   "driver": "tuya-local",
   "routes": { "local": "tuya-local" },
   "kind": "light",
-  "match": { "tuya_category": ["dj"] },
+  "match": { "tuya_category": ["dj"], "product_ids": ["fa6oh9jbcya1pwh2"] },
   "options": { "version": "3.3" },
   "capabilities": [
-    { "type": "switch",     "bind": { "key": "20", "kind": "bool" } },
-    { "type": "brightness", "bind": { "key": "22", "kind": "int", "raw_min": 10, "raw_max": 1000 },
+    { "type": "switch",       "bind": { "key": "20", "kind": "bool" } },
+    { "type": "brightness",   "bind": { "key": "22", "kind": "tuya_light_level", "raw_min": 10, "raw_max": 1000, "mode_key": "21", "colour_key": "24" } },
+    { "type": "color_temp",   "bind": { "key": "23", "kind": "int", "raw_min": 0, "raw_max": 1000, "kelvin_min": 2700, "kelvin_max": 6500 },
       "requires": [ { "key": "21", "value": "white" } ] },
-    { "type": "color_temp", "bind": { "key": "23", "kind": "int", "raw_min": 0, "raw_max": 1000, "kelvin_min": 2700, "kelvin_max": 6500 },
-      "requires": [ { "key": "21", "value": "white" } ] },
-    { "type": "color",      "bind": { "key": "24", "kind": "tuya_hsv_hex" },
-      "requires": [ { "key": "21", "value": "colour" } ] }
+    { "type": "color",        "bind": { "key": "24", "kind": "tuya_hsv_hex" },
+      "requires": [ { "key": "21", "value": "colour" } ] },
+    { "type": "light_effect", "bind": { "key": "25", "kind": "enum", "map": {
+        "Night":    "000e0d0000000000000000c80000",
+        "Read":     "010e0d0000000000000003e801f4",
+        "Working":  "020e0d0000000000000003e803e8",
+        "Leisure":  "030e0d0000000000000001f401f4",
+        "Soft":     "04464602007803e803e800000000464602007803e8000a00000000",
+        "Colorful": "05464601000003e803e800000000464601007803e803e80000000046460100f003e803e800000000464601003d03e803e80000000046460100ae03e803e800000000464601011303e803e800000000",
+        "Dazzling": "06464601000003e803e800000000464601007803e803e80000000046460100f003e803e800000000",
+        "Gorgeous": "07464602000003e803e800000000464602007803e803e80000000046460200f003e803e800000000464602003d03e803e80000000046460200ae03e803e800000000464602011303e803e800000000"
+      } },
+      "effects": ["Night", "Read", "Working", "Leisure", "Soft", "Colorful", "Dazzling", "Gorgeous"],
+      "requires": [ { "key": "21", "value": "scene" } ] },
+    { "type": "countdown",    "bind": { "key": "26", "kind": "int", "unit": "s" } }
   ],
-  "provenance": { "confidence": "inferred" },
-  "notes": "Tuya's standard v2 light data points (20 switch, 21 work mode, 22 brightness 10-1000, 23 white temperature 0-1000, 24 colour HHHHSSSSVVVV). To be confirmed against a capture. Dairu is listed as the brand of the RGB bulbs in this home; that Dairu bulbs use the Tuya platform is still to be confirmed with a Lab capture of the Dairu app."
+  "provenance": { "capture": "2026-11-29-ozom-account-7 (OZOM 1.1.4, Frida, every action tagged)", "confidence": "captured" },
+  "notes": "Tuya category dj light, v2 data points, confirmed on the OZOM \"Smart A70 RGB+CCT light bulb\" (product fa6oh9jbcya1pwh2). 20 switch_led. 21 work_mode white/colour/scene (music not used). 22 bright_value_v2 10-1000 in white mode. 23 temp_value_v2 0-1000, 0 = warmest (the app sent 0 for warm white, 1000 for cold). 24 colour_data_v2 HHHHSSSSVVVV (hue 0-360, saturation and value 0-1000); in colour mode brightness is the V part (the app sent 0065 for 10%, 01be for 50%, 03e8 for 100%). 25 scene_data_v2: scene number, then 26-hex units of speed, duration, change type (00 static, 01 jump, 02 fade), H, S, V, white brightness, white temperature; the eight built-in scenes are mapped by name. 26 countdown_1 in seconds. 28 control_data (MHHHHSSSSVVVVBBBBTTTT) is the app's live preview while a slider moves; it is not stored, so KorIoT sends the final values instead. Schedules are cloud timers, not data points; KorIoT's own automations replace them. The cloud reaches the bulb over MQTT protocol 2.3 with the same data points."
 }

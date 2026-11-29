@@ -32,6 +32,10 @@ type Binding struct {
 	Write     string         `json:"write,omitempty"`  // bytes_hex template for commands
 	Notify    string         `json:"notify,omitempty"` // bytes_hex template for state
 	Unit      string         `json:"unit,omitempty"`
+	// tuya_light_level: brightness lives in Key (white mode, raw_min..raw_max)
+	// or in the V of the colour data at ColourKey, depending on ModeKey.
+	ModeKey   string `json:"mode_key,omitempty"`
+	ColourKey string `json:"colour_key,omitempty"`
 }
 
 // RawValue is an extra raw write that accompanies a capability (e.g. Tuya work_mode).
@@ -80,7 +84,7 @@ var Routes = []string{"local", "ble", "cloud"}
 var kinds = map[string]bool{"light": true, "outlet": true, "meter": true, "speaker": true, "climate": true,
 	"tv": true, "sensor": true, "other": true}
 
-var bindKinds = map[string]bool{"bool": true, "int": true, "string": true, "enum": true,
+var bindKinds = map[string]bool{"tuya_light_level": true, "bool": true, "int": true, "string": true, "enum": true,
 	"tuya_hsv_hex": true, "bytes_hex": true}
 
 // Validate checks a manifest for structural mistakes.

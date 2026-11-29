@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"github.com/jose00735/koriot/core/netlog"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -22,7 +23,8 @@ func TestSignInAndList(t *testing.T) {
 	defer srv.Close()
 	p := testProfile
 	p.Host = srv.URL
-	c := &Client{P: p, DeviceID: NewDeviceID()}
+	var traces []netlog.Trace
+	c := &Client{P: p, DeviceID: NewDeviceID(), Trace: func(t netlog.Trace) { traces = append(traces, t) }}
 	ctx := context.Background()
 	if err := c.Login(ctx, "jose@example.com", "wrong", "57"); err == nil || !strings.Contains(err.Error(), "Incorrect account") {
 		t.Fatalf("wrong password: %v", err)
@@ -44,6 +46,10 @@ func TestSignInAndList(t *testing.T) {
 	d := devs[0]
 	if d.ID != "eb84f7" || d.LocalKey != "k3y0123456789abc" || d.ProductID != "kmsjeqp6slxdjgyd" || d.Online == nil || !*d.Online || d.Home != "Casa" || d.DPs["1"] != true {
 		t.Fatalf("device %+v", d)
+	}
+	all, _ := json.Marshal(traces)
+	if len(traces) < 8 || strings.Contains(string(all), "k3y0123456789abc") || strings.Contains(string(all), "SID1") || strings.Contains(string(all), "TOKEN1") {
+		t.Fatalf("traces leak secrets or are missing: %s", all)
 	}
 	c.Resume(Session{Host: srv.URL, SID: "old"})
 	if _, err := c.Homes(ctx); !SessionExpired(err) {

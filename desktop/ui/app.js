@@ -86,6 +86,7 @@ function connect() {
 function onEvent(e) {
   const s = S.snap;
   switch (e.t) {
+    case "trace": if (window.KorConsole) window.KorConsole.deskTrace(e.data); break;
     case "log": appendLog(e, true); if (e.stage === stageRunning()) setStatus(`${stageTitle(e.stage)}: ${e.msg}`); break;
     case "stage": {
       const i = s.stages.findIndex((x) => x.id === e.stage);

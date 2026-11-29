@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jose00735/koriot/core/driver"
+	"github.com/jose00735/koriot/core/netlog"
 	"github.com/jose00735/koriot/core/plugin"
 )
 
@@ -130,6 +131,9 @@ func (c *Conn) setOnline(on bool, err error) {
 	if changed || err != nil {
 		c.cb.Online(on, err)
 	}
+	if !on && err != nil && changed {
+		c.cb.T(netlog.Trace{Dir: "note", Layer: "device", Title: "disconnected", Err: err.Error()})
+	}
 }
 
 // session runs one TCP connection until it fails.
@@ -138,14 +142,20 @@ func (c *Conn) session() error {
 	if addr == "" {
 		return errors.New("looking for it on your Wi-Fi (the hub listens for its announcements)")
 	}
-	nc, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	raw, err := net.DialTimeout("tcp", addr, 5*time.Second)
 	if err != nil {
 		return err
 	}
-	defer nc.Close()
+	defer raw.Close()
+	var nc net.Conn = raw
+	if c.cb.Packet != nil {
+		nc = tap{Conn: raw, cb: c.cb}
+	}
 	codec := &Codec{Version: c.version, Key: []byte(c.t.Key), LocalKey: []byte(c.t.Key)}
 	r := &reader{nc: nc, codec: codec}
 	if c.version != "3.3" {
+		c.cb.T(netlog.Trace{Dir: "note", Layer: "device", Title: "negotiating a session key (protocol " + c.version + ")",
+			Fields: map[string]any{"address": addr, "encryption": map[string]string{"3.4": "AES-128-ECB + HMAC-SHA256", "3.5": "AES-128-GCM"}[c.version]}})
 		if err := c.negotiate(nc, r, codec); err != nil {
 			return fmt.Errorf("session key: %w", err)
 		}
@@ -160,6 +170,14 @@ func (c *Conn) session() error {
 	}()
 	c.setOnline(true, nil)
 	c.cb.Log("connected to %s (protocol %s)", addr, c.version)
+	enc := "AES-128-ECB with the local key"
+	if c.version == "3.4" {
+		enc = "AES-128-ECB with the session key, HMAC-SHA256"
+	} else if c.version == "3.5" {
+		enc = "AES-128-GCM with the session key"
+	}
+	c.cb.T(netlog.Trace{Dir: "note", Layer: "device", Title: "connected to " + addr,
+		Fields: map[string]any{"protocol": c.version, "encryption": enc, "port": Port}})
 	if err := c.query(); err != nil {
 		return err
 	}
@@ -255,6 +273,18 @@ func (c *Conn) negotiate(nc net.Conn, r *reader, codec *Codec) error {
 }
 
 func (c *Conn) handle(m *Message) {
+	if c.cb.Trace != nil {
+		f := payloadFields(m.Payload)
+		f["command"], f["seq"], f["protocol"] = CmdName(m.Cmd), m.Seq, c.version
+		if m.HasRet {
+			f["return_code"] = m.RetCode
+		}
+		title := CmdName(m.Cmd)
+		if m.Cmd == CmdHeartBeat {
+			title = "heartbeat answered"
+		}
+		c.cb.T(netlog.Trace{Dir: "in", Layer: "device", Title: dpsTitle(title, f), Fields: f})
+	}
 	if len(m.Payload) == 0 {
 		return
 	}
@@ -291,6 +321,22 @@ func (c *Conn) send(cmd uint32, payload []byte) error {
 	f, err := c.codec.Pack(c.seq, cmd, payload)
 	if err != nil {
 		return err
+	}
+	if c.cb.Trace != nil {
+		fl := payloadFields(payload)
+		fl["command"], fl["seq"], fl["protocol"], fl["frame_bytes"] = CmdName(cmd), c.seq, c.version, len(f)
+		title := CmdName(cmd)
+		switch cmd {
+		case CmdHeartBeat:
+			title = "heartbeat"
+		case CmdControl, CmdControlNew:
+			title = "set"
+		case CmdDPQuery, CmdDPQueryNew:
+			title = "ask for the full state"
+		case CmdUpdateDPs:
+			title = "ask for fresh readings"
+		}
+		c.cb.T(netlog.Trace{Dir: "out", Layer: "device", Title: dpsTitle(title, fl), Fields: fl})
 	}
 	c.nc.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	_, err = c.nc.Write(f)

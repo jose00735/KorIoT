@@ -9,6 +9,7 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/jose00735/koriot/core/netlog"
 	"github.com/jose00735/koriot/core/plugin"
 )
 
@@ -37,6 +38,24 @@ type Callbacks struct {
 	Update func(raw plugin.Raw) // partial or full raw state
 	Online func(online bool, err error)
 	Log    func(format string, a ...any)
+	// Trace and Packet, when set, receive a readable account of each
+	// instruction and the bytes on the wire (the hub's console).
+	Trace  func(t netlog.Trace)
+	Packet func(p netlog.Packet)
+}
+
+// T sends a trace if anyone listens.
+func (cb Callbacks) T(t netlog.Trace) {
+	if cb.Trace != nil {
+		cb.Trace(t)
+	}
+}
+
+// P sends a packet if anyone listens.
+func (cb Callbacks) P(p netlog.Packet) {
+	if cb.Packet != nil {
+		cb.Packet(p)
+	}
 }
 
 // Driver opens connections.

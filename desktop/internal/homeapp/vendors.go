@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jose00735/koriot/core/cloud/tuya"
+	"github.com/jose00735/koriot/core/netlog"
 )
 
 // A vendor cloud KorIoT can sign in to, to list the account's devices and
@@ -179,7 +180,7 @@ func (m *Manager) vendorClient(v vendorDef, s vendorState) (*tuya.Client, error)
 	} else if z := os.Getenv("TZ"); z != "" {
 		tz = z
 	}
-	return &tuya.Client{P: *s.Profile, DeviceID: s.DeviceID, Lang: "en_US", TimeZone: tz}, nil
+	return &tuya.Client{P: *s.Profile, DeviceID: s.DeviceID, Lang: "en_US", TimeZone: tz, Trace: m.trace}, nil
 }
 
 // VendorSignIn signs in to the vendor cloud and lists the account's devices.
@@ -360,4 +361,14 @@ func (m *Manager) vendorRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]string{"id": id})
 	})
+}
+
+// trace shows a step in the console (cloud requests made from this PC).
+func (m *Manager) trace(t netlog.Trace) {
+	if t.Time.IsZero() {
+		t.Time = time.Now()
+	}
+	if m.eng != nil {
+		m.eng.Emit("trace", t)
+	}
 }

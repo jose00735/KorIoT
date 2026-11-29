@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jose00735/koriot/core/driver"
+	"github.com/jose00735/koriot/core/netlog"
 	"github.com/jose00735/koriot/core/plugin"
 )
 
@@ -144,6 +146,9 @@ func TestProtocols(t *testing.T) {
 			defer f.ln.Close()
 			updates := make(chan plugin.Raw, 8)
 			online := make(chan bool, 4)
+			var tmu sync.Mutex
+			var traces []netlog.Trace
+			var packets []netlog.Packet
 			m := &plugin.Manifest{ID: "x", Options: map[string]string{}}
 			conn, err := Driver{}.Open(context.Background(), driver.Target{
 				DeviceID: "d", Address: f.ln.Addr().String(), RemoteID: "dev1", Key: testKey, Version: v,
@@ -155,6 +160,8 @@ func TestProtocols(t *testing.T) {
 					}
 					online <- on
 				},
+				Trace:  func(tr netlog.Trace) { tmu.Lock(); traces = append(traces, tr); tmu.Unlock() },
+				Packet: func(p netlog.Packet) { tmu.Lock(); packets = append(packets, p); tmu.Unlock() },
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -186,6 +193,19 @@ func TestProtocols(t *testing.T) {
 			}
 			if r := wait("push"); r["1"] != true {
 				t.Fatalf("push = %v", r)
+			}
+			tmu.Lock()
+			defer tmu.Unlock()
+			var set, status, framed bool
+			for _, tr := range traces {
+				set = set || (tr.Dir == "out" && strings.HasPrefix(tr.Title, `set {"1":true}`))
+				status = status || (tr.Dir == "in" && strings.Contains(tr.Title, `"19":412`))
+			}
+			for _, p := range packets {
+				framed = framed || (p.Dir == "out" && strings.Contains(p.Info, "CONTROL") && p.Proto == "tcp")
+			}
+			if !set || !status || !framed {
+				t.Fatalf("console: set=%v status=%v framed=%v\n%+v", set, status, framed, traces)
 			}
 		})
 	}

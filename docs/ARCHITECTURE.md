@@ -186,6 +186,28 @@ click (or have their key updated after re-pairing). `core/cloud/tuya`:
   and kept on the PC. Nothing vendor-specific is in this repository. The
   password is never stored; the session is, on the PC only.
 
+## Console
+
+The status bar's **Console** button (or Ctrl+Shift+` / F2) opens a split
+panel from the bottom of the window.
+
+- **Activity** (left): one readable line per step, newest last. Commands
+  (capability → raw data points, named from the plugin), frames to and from
+  devices (Tuya command, sequence, protocol, decrypted data points), vendor
+  cloud requests made from this PC (API name and body, secrets masked) and
+  devices heard on the Wi-Fi. Click a line for its details.
+- **Network** (right): every chunk of bytes the hub sends to or receives from
+  a device, including the devices' UDP announcements, with the Tuya frame
+  headers decoded. Click a row for a hex dump. **Record** keeps everything
+  from now on (up to 200 000 packets / 64 MB); **Save .pcap** writes the
+  recording, or the recent packets, to Downloads as a pcap (link type RAW,
+  IP/TCP/UDP headers rebuilt around the socket data) for Wireshark.
+
+The hub keeps these in `core/netlog` (`GET /net`, `POST /net/record`,
+`GET /net/pcap`, `POST /net/clear`, and `trace` / `packet` events on
+`/events`), so the console works the same with the Raspberry Pi as the
+active hub.
+
 ## Cloud, cheapest possible
 
 - **Broker:** Mosquitto on an always-free VM (Oracle Cloud Always Free or Google Cloud e2-micro; check the provider's current free-tier terms before creating it). Mosquitto idles at a few MB of RAM.

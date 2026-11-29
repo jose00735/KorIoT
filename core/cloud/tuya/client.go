@@ -24,6 +24,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jose00735/koriot/core/netlog"
 )
 
 // Client talks to the vendor cloud as the vendor app would.
@@ -33,6 +35,7 @@ type Client struct {
 	Lang     string // e.g. en_US
 	TimeZone string // IANA, e.g. America/Bogota
 	HTTP     *http.Client
+	Trace    func(netlog.Trace) // readable account of each request, secrets masked
 
 	host, sid, ecode, uid string
 	now                   func() time.Time
@@ -265,8 +268,18 @@ func (c *Client) Call(ctx context.Context, api, ver string, data any, extra map[
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("User-Agent", "Thing-UA=APP/Android/"+c.P.AppVersion+"/SDK/"+c.P.SDKVersion)
+	start := time.Now()
+	if c.Trace != nil {
+		f := map[string]any{"host": strings.TrimPrefix(host, "https://"), "api": api, "version": ver, "signed_in": session,
+			"encryption": "AES-128-GCM (et=3), HMAC-SHA256 signature"}
+		if data != nil {
+			f["body"] = mask(data)
+		}
+		c.Trace(netlog.Trace{Dir: "out", Layer: "cloud", Name: c.P.Vendor, Title: "POST " + api + " v" + ver, Fields: f})
+	}
 	resp, err := hc.Do(req)
 	if err != nil {
+		c.trace(api, start, nil, err)
 		return nil, fmt.Errorf("couldn't reach the vendor cloud: %w", err)
 	}
 	defer resp.Body.Close()
@@ -284,7 +297,9 @@ func (c *Client) Call(ctx context.Context, api, ver string, data any, extra map[
 		return nil, errors.New("unexpected reply from the vendor cloud")
 	}
 	if outer.ErrorCode != "" || (outer.Success != nil && !*outer.Success) {
-		return nil, &Error{outer.ErrorCode, outer.ErrorMsg}
+		e := &Error{outer.ErrorCode, outer.ErrorMsg}
+		c.trace(api, start, nil, e)
+		return nil, e
 	}
 	inner := []byte(outer.Result)
 	var enc string
@@ -303,12 +318,75 @@ func (c *Client) Call(ctx context.Context, api, ver string, data any, extra map[
 		return nil, errors.New("unexpected reply from the vendor cloud")
 	}
 	if res.ErrorCode != "" || (res.Success != nil && !*res.Success) {
-		return nil, &Error{res.ErrorCode, res.ErrorMsg}
+		e := &Error{res.ErrorCode, res.ErrorMsg}
+		c.trace(api, start, nil, e)
+		return nil, e
 	}
 	if res.Success == nil && res.Result == nil { // already the bare result
+		c.trace(api, start, inner, nil)
 		return inner, nil
 	}
+	c.trace(api, start, res.Result, nil)
 	return res.Result, nil
+}
+
+func (c *Client) trace(api string, start time.Time, result json.RawMessage, err error) {
+	if c.Trace == nil {
+		return
+	}
+	t := netlog.Trace{Dir: "in", Layer: "cloud", Name: c.P.Vendor, Title: api,
+		Fields: map[string]any{"ms": time.Since(start).Milliseconds()}}
+	if err != nil {
+		t.Err = err.Error()
+		t.Title += " failed"
+	} else {
+		var v any
+		if json.Unmarshal(result, &v) == nil {
+			t.Fields["result"] = mask(v)
+		}
+		t.Title += " ok"
+	}
+	c.Trace(t)
+}
+
+// secret fields never shown in the console
+var secretKeys = map[string]bool{"passwd": true, "password": true, "localKey": true, "local_key": true, "secKey": true,
+	"sid": true, "ecode": true, "token": true, "pbKey": true, "publicKey": true, "accessToken": true, "refreshToken": true}
+
+func mask(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, val := range x {
+			if secretKeys[k] {
+				out[k] = "••••"
+			} else {
+				out[k] = mask(val)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, val := range x {
+			out[i] = mask(val)
+		}
+		return out
+	default:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return v
+		}
+		var g any
+		if json.Unmarshal(b, &g) == nil {
+			if _, isMap := g.(map[string]any); isMap {
+				return mask(g)
+			}
+			if _, isArr := g.([]any); isArr {
+				return mask(g)
+			}
+		}
+		return v
+	}
 }
 
 // Login signs in with the account's email and password. The password is

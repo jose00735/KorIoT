@@ -79,6 +79,10 @@ const Home = (() => {
         return;
       }
       case "config": case "hub.role": return reload();
+      case "trace":
+      case "packet":
+        if (window.KorConsole) window.KorConsole.hubEvent(e);
+        return;
       case "alert":
         hapi("/state").then((st) => { H.st.alerts = st.alerts; if (S.section === "home" && H.tab === "devices") renderDevices(); });
         if (e.data && e.data.title) setStatus(`${e.data.title}: ${e.data.detail}`);
@@ -306,10 +310,13 @@ const Home = (() => {
     });
   }
 
+  const lightMode = (d) => ({ white: "white light", colour: "colour", scene: "scene", music: "music" }[val(d, "brightness", "mode")] || "");
+
   // ---------------- device sheet ----------------
   function deviceSheet(id) {
     const d = dev(id);
     if (!d) return;
+    if (!pluginsCache && has(d, "light_effect")) return plugins().then(() => deviceSheet(id), () => { pluginsCache = []; deviceSheet(id); });
     H.sheetDev = id;
     const rooms = H.st.rooms || [];
     const ctrl = [];
@@ -318,6 +325,13 @@ const Home = (() => {
     if (has(d, "color_temp")) ctrl.push(`<label class="ds-row"><span>White</span><input type="range" min="2700" max="6500" step="100" id="ds-ct" class="ct" value="${Math.round(val(d, "color_temp", "kelvin") || 4000)}"><b data-f="ct">${Math.round(val(d, "color_temp", "kelvin") || 0)} K</b></label>`);
     if (has(d, "color")) ctrl.push(`<div class="ds-row"><span>Colour</span><div class="swatches">${[0, 30, 55, 120, 190, 230, 280, 320].map((hue) => `<button class="sw" data-h="${hue}" style="background:hsl(${hue} 90% 55%)" aria-label="Hue ${hue}"></button>`).join("")}</div></div>
       <label class="ds-row"><span></span><input type="range" min="0" max="359" id="ds-hue" class="hue" value="${Math.round(val(d, "color", "h") || 0)}"></label>`);
+    if (has(d, "light_effect")) {
+      const p = (pluginsCache || []).find((x) => x.id === d.plugin);
+      const spec = p && (p.capabilities || []).find((c) => c.type === "light_effect");
+      const fx = (spec && spec.effects) || [];
+      const cur = val(d, "brightness", "mode") === "scene" ? val(d, "light_effect", "effect") : "";
+      if (fx.length) ctrl.push(`<div class="ds-row"><span>Scene</span><select class="input" id="ds-fx"><option value="">None</option>${fx.map((f) => `<option ${f === cur ? "selected" : ""}>${esc(f)}</option>`).join("")}${cur === "custom" ? `<option selected value="custom">Custom (set in the app)</option>` : ""}</select><b class="muted" data-f="mode">${lightMode(d)}</b></div>`);
+    }
     if (has(d, "child_lock")) ctrl.push(`<div class="ds-row"><span>Child lock</span><button class="tm-switch ${val(d, "child_lock", "on") ? "on" : ""}" id="ds-lock" role="switch" aria-checked="${!!val(d, "child_lock", "on")}" aria-label="Child lock"><span class="tm-off">OFF</span><span class="tm-on">ON</span><span class="tm-knob"></span></button><b class="muted">the device's own button does nothing</b></div>`);
     if (has(d, "power_on_state")) ctrl.push(`<div class="ds-row"><span>After a power cut</span><select class="input" id="ds-pon">${[["off", "Stay off"], ["on", "Turn on"], ["last", "As it was"]].map(([k, l]) => `<option value="${k}" ${val(d, "power_on_state", "state") === k ? "selected" : ""}>${l}</option>`).join("")}</select><b></b></div>`);
     if (has(d, "indicator")) ctrl.push(`<div class="ds-row"><span>Status light</span><select class="input" id="ds-ind">${[["relay", "Shows on/off"], ["position", "Night light"], ["off", "Off"]].map(([k, l]) => `<option value="${k}" ${val(d, "indicator", "mode") === k ? "selected" : ""}>${l}</option>`).join("")}</select><b></b></div>`);
@@ -348,6 +362,10 @@ const Home = (() => {
         const ct = $("#ds-ct", dl); if (ct) ct.onchange = () => command(id, "color_temp", "set", { kelvin: +ct.value });
         const hue = $("#ds-hue", dl); if (hue) hue.onchange = () => command(id, "color", "set", { h: +hue.value, s: 100, v: Math.max(20, val(dev(id), "brightness", "level") || 100) });
         $$(".sw", dl).forEach((b) => (b.onclick = () => { if (hue) hue.value = b.dataset.h; command(id, "color", "set", { h: +b.dataset.h, s: 100, v: 100 }); }));
+        const fx = $("#ds-fx", dl); if (fx) fx.onchange = () => {
+          if (fx.value && fx.value !== "custom") command(id, "light_effect", "set", { effect: fx.value });
+          else if (!fx.value) command(id, "color_temp", "set", { kelvin: val(dev(id), "color_temp", "kelvin") || 4000 });
+        };
         const cd = $("#ds-cd", dl); if (cd) cd.onchange = () => command(id, "countdown", "set", { seconds: +cd.value });
         const lk = $("#ds-lock", dl); if (lk) lk.onclick = () => { lk.classList.toggle("on"); command(id, "child_lock", "set", { on: !val(dev(id), "child_lock", "on") }); };
         const pon = $("#ds-pon", dl); if (pon) pon.onchange = () => command(id, "power_on_state", "set", { state: pon.value });
@@ -371,6 +389,9 @@ const Home = (() => {
     const lk = $("#ds-lock", dl); if (lk) lk.classList.toggle("on", !!val(d, "child_lock", "on"));
     const pon = $("#ds-pon", dl); if (pon && document.activeElement !== pon && val(d, "power_on_state", "state")) pon.value = val(d, "power_on_state", "state");
     const ind = $("#ds-ind", dl); if (ind && document.activeElement !== ind && val(d, "indicator", "mode")) ind.value = val(d, "indicator", "mode");
+    set("mode", lightMode(d));
+    const fx = $("#ds-fx", dl);
+    if (fx && document.activeElement !== fx) fx.value = val(d, "brightness", "mode") === "scene" && [...fx.options].some((o) => o.value === val(d, "light_effect", "effect")) ? val(d, "light_effect", "effect") : "";
     const cd = val(d, "countdown", "seconds");
     set("cd", cd > 0 ? `turns ${isOn(d) ? "off" : "on"} in ${fmtDur(cd)}` : "");
     set("err", d.meta && d.meta.error ? cap(d.meta.error) : "");
@@ -833,6 +854,8 @@ const Home = (() => {
       });
   }
 
-  return { boot, show, tree, tabs, page, toolbar, act: onAction, onLabEvent, reload };
+  const pluginOf = (id) => (pluginsCache || []).find((x) => x.id === id);
+  return { boot, show, tree, tabs, page, toolbar, act: onAction, onLabEvent, reload,
+    device: dev, plugin: pluginOf, loadPlugins: plugins, hubName: () => hubName() };
 })();
 window.Home = Home;

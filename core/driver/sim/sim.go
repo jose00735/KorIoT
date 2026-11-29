@@ -6,12 +6,14 @@ package sim
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"math/rand"
 	"sync"
 	"time"
 
 	"github.com/jose00735/koriot/core/driver"
+	"github.com/jose00735/koriot/core/netlog"
 	"github.com/jose00735/koriot/core/plugin"
 )
 
@@ -73,6 +75,9 @@ type conn struct {
 }
 
 func (c *conn) Write(ctx context.Context, raw plugin.Raw) error {
+	b, _ := json.Marshal(raw)
+	c.cb.T(netlog.Trace{Dir: "out", Layer: "device", Title: "set " + string(b) + " (simulated)",
+		Fields: map[string]any{"dps": map[string]any(raw), "transport": "simulator, nothing leaves this PC"}})
 	c.mu.Lock()
 	for k, v := range raw {
 		c.raw[k] = v
