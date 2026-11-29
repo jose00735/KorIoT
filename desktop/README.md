@@ -1,6 +1,37 @@
-# KorIoT desktop: KorIoT Lab
+# KorIoT desktop
 
-KorIoT Lab is the first section of the KorIoT desktop app: one Mavericks-style window that sets up the whole reverse-engineering lab, runs captures and shows reports. You press buttons; it does the downloading, configuring and commands.
+One Mavericks-style window with two sections, switched with **Home · Lab** at the left of the toolbar:
+
+- **Home**: your devices, energy, automations and hubs. The KorIoT hub runs inside this app ("This PC"), or on a Raspberry Pi that this app sets up; the dashboards work the same either way.
+- **Lab**: sets up the reverse-engineering lab, runs captures of vendor apps and builds the reports plugins are written from.
+
+## Home
+
+| Tab | What it shows |
+|---|---|
+| Devices | A tile per device, grouped by room: Time Machine-style ON/OFF switch, live power, timer. Click a tile for brightness, white, colour, timer, voltage and current, a 24-hour chart, name and room. Alerts from automations appear on top. |
+| Energy | Whole home or one device over 24 hours, 7 or 30 days: kWh, cost at your tariff (COP by default), average, peak, a chart with a hover readout, and a per-device breakdown. |
+| Automations | Schedules (on/off/toggle at a time, chosen days) and max on-time (turn off after N minutes; also written into the device's own countdown when it has one). |
+| Hubs | Which hub controls the home, the Raspberry Pi setup, pairing with a hub set up by hand, and **Remote access** (own setup or vendor clouds). |
+
+The toolbar adds **Add Device** (simulated outlet/bulb, or a Tuya device with its IP, device ID, local key and protocol 3.3/3.4/3.5), **Scan** (listens 8 s for Tuya devices on the Wi-Fi; Windows may ask once to allow KorIoT on private networks), **New Rule**, and the active hub. **Action › Home Settings…** sets the home's name, electricity price, currency and rooms.
+
+### Raspberry Pi as the hub
+
+**Hubs › Set Up Raspberry Pi** walks through four guided steps, with output in the Terminal:
+
+1. **Prepare the Pi**: creates this PC's SSH key and shows how to write the SD card with Raspberry Pi Imager (Raspberry Pi OS Lite 64-bit; hostname, user, Wi-Fi and this key).
+2. **Connect**: waits for the Pi to appear on the network and signs in with the key (Windows' built-in OpenSSH client).
+3. **Install the hub**: copies `korhub` (bundled in this app, for 64-bit and ARMv6 Pis), installs it as a systemd service that starts at every boot.
+4. **Pair & sync**: pairs with it, offers to send this PC's home (devices, keys, automations) and make the Pi the hub.
+
+While the Pi leads, this PC's hub is on standby and mirrors the Pi's configuration every 30 seconds. If the Pi stops answering, the Devices tab offers **Use This PC Until It's Back**.
+
+Data: the home lives in `%LOCALAPPDATA%\KorIoT\home` (config, energy history, SSH key); on the Pi in `/var/lib/koriot`.
+
+# Lab
+
+The Lab sets up the whole reverse-engineering lab, runs captures and shows reports. You press buttons; it does the downloading, configuring and commands.
 
 ## What it does
 

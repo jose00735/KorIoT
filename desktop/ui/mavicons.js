@@ -24,6 +24,46 @@ const MAV_DEFS = `
 <filter id="mf-drop" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.4" flood-color="#000" flood-opacity=".38"/></filter>`;
 
 const MAV_ICONS = {
+  // ---- Home section (original drawings) ----
+  home: `<g filter="url(#mf-drop)"><path d="M8 30 32 9l24 21" fill="none" stroke="#7a3d1c" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M14 29 32 13.5 50 29v26H14z" fill="url(#mg-paper)" stroke="#b9bcc2"/>
+    <rect x="27" y="38" width="10" height="17" rx="1.5" fill="url(#mg-blue)"/><rect x="18" y="33" width="7" height="7" rx="1" fill="#9cc9f2" stroke="#6e8db0"/>
+    <rect x="39" y="33" width="7" height="7" rx="1" fill="#ffe08a" stroke="#c49a2c"/>
+    <path d="M8 30 32 9l24 21" fill="none" stroke="url(#mg-red)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+  outlet: `<g filter="url(#mf-drop)"><rect x="12" y="7" width="40" height="50" rx="9" fill="url(#mg-paper)" stroke="#b9bcc2"/>
+    <rect x="17" y="13" width="30" height="30" rx="15" fill="#eef0f2" stroke="#c9ccd1"/>
+    <rect x="25" y="20" width="3.6" height="10" rx="1.5" fill="#3b3f46"/><rect x="35.4" y="20" width="3.6" height="10" rx="1.5" fill="#3b3f46"/>
+    <path d="M29 35a3 3 0 0 1 6 0v3h-6z" fill="#3b3f46"/><circle cx="32" cy="50" r="2.6" fill="url(#mg-green)"/>
+    <path d="M13 16c0-5 4-8 9-8h20c5 0 9 3 9 8v4C38 23 26 23 13 20z" fill="url(#mg-shine)" opacity=".6"/></g>`,
+  outletOn: `<g filter="url(#mf-drop)"><rect x="12" y="7" width="40" height="50" rx="9" fill="url(#mg-paper)" stroke="#b9bcc2"/>
+    <rect x="17" y="13" width="30" height="30" rx="15" fill="#eef0f2" stroke="#c9ccd1"/>
+    <rect x="25" y="20" width="3.6" height="10" rx="1.5" fill="#3b3f46"/><rect x="35.4" y="20" width="3.6" height="10" rx="1.5" fill="#3b3f46"/>
+    <path d="M29 35a3 3 0 0 1 6 0v3h-6z" fill="#3b3f46"/><circle cx="32" cy="50" r="5" fill="#b6ef7a" opacity=".45"/><circle cx="32" cy="50" r="2.8" fill="#8ff05a"/></g>`,
+  light: `<g filter="url(#mf-drop)"><path d="M32 6a17 17 0 0 0-10 30.8c2 1.6 3 3.6 3 6.2h14c0-2.6 1-4.6 3-6.2A17 17 0 0 0 32 6z" fill="#e9ecef" stroke="#b5b9bf"/>
+    <path d="M27 26c2 3 3 7 3 17M37 26c-2 3-3 7-3 17" fill="none" stroke="#9aa0a8" stroke-width="1.4"/>
+    <rect x="24" y="43" width="16" height="11" rx="2" fill="url(#mg-alu)"/><path d="M24 46.5h16M24 50h16" stroke="#8c8f94"/><path d="M28 54h8l-2 4h-4z" fill="#5a5e65"/>
+    <path d="M22 13c3-4 8-6 12-5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".8"/></g>`,
+  lightOn: `<g filter="url(#mf-drop)"><circle cx="32" cy="23" r="22" fill="#ffe27a" opacity=".35"/><path d="M32 6a17 17 0 0 0-10 30.8c2 1.6 3 3.6 3 6.2h14c0-2.6 1-4.6 3-6.2A17 17 0 0 0 32 6z" fill="#fff2a8" stroke="#e0b24a"/>
+    <path d="M27 26c2 3 3 7 3 17M37 26c-2 3-3 7-3 17" fill="none" stroke="#e0a21a" stroke-width="1.6"/>
+    <rect x="24" y="43" width="16" height="11" rx="2" fill="url(#mg-alu)"/><path d="M24 46.5h16M24 50h16" stroke="#8c8f94"/><path d="M28 54h8l-2 4h-4z" fill="#5a5e65"/></g>`,
+  device: `<g filter="url(#mf-drop)"><rect x="10" y="12" width="44" height="40" rx="8" fill="url(#mg-alu)"/><rect x="16" y="18" width="32" height="20" rx="3" fill="url(#mg-glass)"/><circle cx="32" cy="45" r="3" fill="url(#mg-blue)"/></g>`,
+  board: `<g filter="url(#mf-drop)"><rect x="6" y="15" width="52" height="34" rx="4" fill="#1f7a3a"/><rect x="6.5" y="15.5" width="51" height="33" rx="3.5" fill="none" stroke="#2fa352"/>
+    <rect x="23" y="24" width="15" height="15" rx="1.5" fill="#25282d"/><rect x="25" y="26" width="11" height="11" rx="1" fill="#3b3f46"/>
+    <path d="M10 19h44" stroke="#e0b24a" stroke-width="2.4" stroke-dasharray="1.6 1.4"/>
+    <rect x="44" y="35" width="10" height="9" rx="1" fill="url(#mg-alu)"/><rect x="9" y="38" width="9" height="6" rx="1" fill="url(#mg-alu)"/>
+    <circle cx="11" cy="45" r="1.6" fill="#e0b24a"/><circle cx="53" cy="19.5" r="1.6" fill="#e0b24a"/>
+    <path d="M18 30h5M18 33h5M38 30h4M38 33h4" stroke="#8fd3a3" stroke-width=".9"/></g>`,
+  hub: `<g filter="url(#mf-drop)"><path d="M42 12l4-6" stroke="#5a5e65" stroke-width="2.4" stroke-linecap="round"/><circle cx="46.5" cy="5.5" r="2.4" fill="url(#mg-blue)"/>
+    <rect x="8" y="14" width="48" height="38" rx="10" fill="url(#mg-alu)"/><rect x="8.5" y="14.5" width="47" height="37" rx="9.5" fill="none" stroke="#8c8f94"/>
+    <path d="M22 31a14 14 0 0 1 20 0M26 35.5a8 8 0 0 1 12 0" fill="none" stroke="#3b8ff0" stroke-width="2.8" stroke-linecap="round"/><circle cx="32" cy="40" r="2.6" fill="#3b8ff0"/>
+    <path d="M9 23c0-5 4-8 9-8h28c5 0 9 3 9 8v3C38 29 26 29 9 26z" fill="url(#mg-shine)" opacity=".6"/></g>`,
+  energy: `<g filter="url(#mf-drop)"><circle cx="32" cy="34" r="24" fill="url(#mg-alu)"/><circle cx="32" cy="34" r="19" fill="url(#mg-paper)" stroke="#a9abaf"/>
+    <path d="M17 38a15 15 0 0 1 30 0" fill="none" stroke="#c9ccd1" stroke-width="4"/><path d="M17 38a15 15 0 0 1 21-13.7" fill="none" stroke="url(#mg-green)" stroke-width="4"/>
+    <path d="M32 38 40 25" stroke="#d5301f" stroke-width="2.2" stroke-linecap="round"/><circle cx="32" cy="38" r="2.6" fill="#3b3f46"/>
+    <path d="M30 44h-3l4-7v5h3l-4 7z" fill="#e0a21a"/></g>`,
+  rules: `<g filter="url(#mf-drop)"><circle cx="32" cy="32" r="25" fill="url(#mg-alu)"/><circle cx="32" cy="32" r="20" fill="url(#mg-paper)" stroke="#a9abaf"/>
+    <path d="M32 18v14l9 6" fill="none" stroke="#3b3f46" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="32" cy="32" r="2.4" fill="#d5301f"/>
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3" stroke="#8c8f94" stroke-width="2"/></g>`,
   // KorIoT Lab app icon: dark glass tile, glowing circuit "K"
   app: `<g filter="url(#mf-drop)"><rect x="6" y="5" width="52" height="52" rx="12" fill="url(#mg-tile)"/>
     <rect x="6.5" y="5.5" width="51" height="51" rx="11.5" fill="none" stroke="#5b6475" stroke-opacity=".7"/>

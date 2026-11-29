@@ -84,12 +84,12 @@ func openWindow(url, dataRoot string, nativeFrame bool) bool {
 		AutoFocus: true,
 		DataPath:  filepath.Join(dataRoot, "webview"),
 		WindowOptions: webview2.WindowOptions{
-			Title: "KorIoT Lab", Width: 1400, Height: 900, Center: true,
+			Title: "KorIoT", Width: 1400, Height: 900, Center: true,
 			IconId: 2, // resource 2 = icon group (1 is the manifest)
 		},
 	})
 	if w == nil {
-		messageBox("KorIoT Lab needs the Microsoft Edge WebView2 Runtime.\n\nInstall it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and start KorIoT Lab again.\n\nUntil then, KorIoT Lab will open in your browser.")
+		messageBox("KorIoT needs the Microsoft Edge WebView2 Runtime.\n\nInstall it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and start KorIoT again.\n\nUntil then, KorIoT will open in your browser.")
 		return false
 	}
 	defer w.Destroy()
@@ -144,7 +144,7 @@ func openWindow(url, dataRoot string, nativeFrame bool) bool {
 
 func messageBox(text string) {
 	t, _ := syscall.UTF16PtrFromString(text)
-	c, _ := syscall.UTF16PtrFromString("KorIoT Lab")
+	c, _ := syscall.UTF16PtrFromString("KorIoT")
 	procMessageBox.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x40)
 }
 

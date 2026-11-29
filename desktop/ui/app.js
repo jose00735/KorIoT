@@ -24,14 +24,16 @@ const CHECKLISTS = {
 const KIND_LABEL = { outlet: "Smart plug / outlet", light: "Bulb / RGB light", speaker: "Speaker", climate: "Air conditioner", tv: "TV", account: "Account & device list" };
 const STATUS_TEXT = { pending: "Not started", done: "Done", running: "Running…", waiting: "Needs you", failed: "Failed", skipped: "Skipped" };
 const STATUS_ICON = { done: "check", running: "gear", waiting: "alert", failed: "x" };
-const NAMED_STREAMS = { vm: "VM", capture: "Capture", shell: "Shell", report: "Report" };
+const NAMED_STREAMS = { vm: "VM", capture: "Capture", shell: "Shell", report: "Report", hub: "Home" };
 const STAGE_ICON = { host: "host", java: "java", sdk: "sdk", avd: "avd", python: "python", root: "root", frida: "frida",
-  app: "vendor", phone: "phone", jadx: "jadx", bt: "bt", capture: "capture", report: "report" };
+  app: "vendor", phone: "phone", jadx: "jadx", bt: "bt", capture: "capture", report: "report",
+  "pi-card": "board", "pi-connect": "board", "pi-install": "hub", "pi-pair": "hub" };
 
 const S = {
   snap: null, tab: "vm", tree: "vm", closedHeads: {}, selStage: null, filter: "all", follow: true,
   sessions: [], reportSession: null, reportMd: "", kind: "account", device: "", capName: "vta-account",
   capFrida: true, dialogs: [], termOpen: false, source: "emulator", phone: null,
+  section: (() => { try { return localStorage.getItem("koriot.section") || "home"; } catch { return "home"; } })(),
 };
 
 async function api(path, body, method) {
@@ -60,8 +62,10 @@ async function boot() {
   for (const l of S.snap.logs || []) appendLog(l, false);
   S.sessions = (await api("/api/sessions").catch(() => [])) || [];
   renderAll();
-  selectTab(S.tab);
+  if (S.section === "lab") selectTab(S.tab);
   refreshPhone();
+  if (window.Home) await Home.boot();
+  setSection(S.section);
   scrollTerm(true);
   connect();
   layout();
@@ -103,6 +107,21 @@ function onEvent(e) {
       api("/api/sessions").then((x) => { S.sessions = x || []; S.reportSession = e.data.session; renderTree(); loadReport(); });
       break;
   }
+  if (window.Home) Home.onLabEvent(e);
+}
+
+// ---------------- sections: Home (devices, energy, hubs) and Lab ----------------
+function setSection(sec) {
+  S.section = sec === "lab" ? "lab" : "home";
+  try { localStorage.setItem("koriot.section", S.section); } catch { /* storage unavailable */ }
+  document.body.classList.toggle("sec-home", S.section === "home");
+  document.body.classList.toggle("sec-lab", S.section === "lab");
+  $("#sec-home").setAttribute("aria-checked", S.section === "home"); $("#sec-home").classList.toggle("on", S.section === "home");
+  $("#sec-lab").setAttribute("aria-checked", S.section === "lab"); $("#sec-lab").classList.toggle("on", S.section === "lab");
+  hideStagePop();
+  if (S.section === "home") { $$(".page").forEach((p) => (p.hidden = true)); Home.show(); }
+  else { $$(".hpage").forEach((p) => (p.hidden = true)); selectTab(S.tab); renderTrack(); }
+  layout();
 }
 
 function stageRunning() { return S.snap.running && S.snap.running !== "…" ? S.snap.running : ""; }
@@ -136,6 +155,7 @@ function renderProgress() {
 
 // ---------------- toolbar, menus, window controls ----------------
 function renderToolbar() {
+  if (window.Home) Home.toolbar();
   const st = vm().state;
   const running = !!S.snap.running;
   $$('[data-act="power-on"]').forEach((b) => (b.disabled = st !== "off"));
@@ -187,7 +207,9 @@ $$("[data-rz]").forEach((h) => h.addEventListener("mousedown", (ev) => {
 }));
 function winCtl(action) { if (window.koriotWindow) window.koriotWindow(action); }
 
-async function doAct(name) {
+async function doAct(name, el) {
+  if (name.startsWith("sec:")) return setSection(name.slice(4));
+  if (name.startsWith("h:")) { if (S.section !== "home" && name.startsWith("h:tab:")) setSection("home"); return Home.act(name.slice(2), el); }
   if (name.startsWith("tab:")) return selectTab(name.slice(4));
   if (name.startsWith("run:")) return runStages([name.slice(4)], true);
   if (name.startsWith("url:")) return openURL(name.slice(4));
@@ -213,6 +235,7 @@ function openURL(url) { return act(() => api("/api/open-url", { url })); }
 
 // ---------------- Finder-style sidebar ----------------
 function renderTree() {
+  if (S.section === "home") return Home.tree();
   const f = ($("#lib-filter").value || "").toLowerCase();
   const show = (t) => !f || t.toLowerCase().includes(f);
   const head = (key, label) => `<li><button class="side-head" data-head="${key}">${esc(label)}<span class="tog">${S.closedHeads[key] ? "Show" : "Hide"}</span></button></li>`;
@@ -251,23 +274,26 @@ $("#lib-filter").addEventListener("input", renderTree);
 // ---------------- tabs ----------------
 const TABS = [["home", "Welcome", "home"], ["vm", "koriot-lab", "vm"], ["capture", "Capture", "record"], ["report", "Report", "report"]];
 function renderTabs() {
+  if (S.section === "home") return Home.tabs();
   const rec = S.snap.capture && S.snap.capture.active;
   $("#tabs").innerHTML = TABS.map(([id, label, ic]) => `<button class="tab" role="tab" id="tab-${id}" aria-controls="page-${id}" aria-selected="${S.tab === id}" data-act="tab:${id}">${icon(ic)}${label}${id === "capture" && rec ? '<span class="badge" title="Recording"></span>' : ""}</button>`).join("");
   const title = { home: "Welcome to KorIoT Lab", vm: "koriot-lab", capture: rec ? `Capture — ${S.snap.capture.name}` : "Capture", report: S.reportSession ? `Report — ${S.reportSession}` : "Report" }[S.tab];
   $("#wtitle").textContent = title;
 }
 function selectTab(id) {
+  if (S.section !== "lab") return setSection("lab"); // setSection comes back here
   S.tab = id;
+  $$(".hpage").forEach((p) => (p.hidden = true));
   TABS.forEach(([t]) => ($("#page-" + t).hidden = t !== id));
   if (id === "vm") S.tree = "vm";
   renderTabs(); renderTree(); renderPage();
   if (id === "report") api("/api/sessions").then((x) => { S.sessions = x || []; renderTree(); renderReport(); if (!S.reportMd) loadReport(); });
 }
-function renderPage() { ({ home: renderHome, vm: renderVM, capture: renderCapture, report: renderReport })[S.tab](); }
+function renderPage() { if (S.section === "home") return Home.page(); ({ home: renderHome, vm: renderVM, capture: renderCapture, report: renderReport })[S.tab](); }
 
 // ---------------- welcome ----------------
 function renderHome() {
-  const steps = S.snap.stages.filter((s) => s.group !== "capture");
+  const steps = S.snap.stages.filter((s) => s.group !== "capture" && s.group !== "hub");
   $("#page-home").innerHTML = `
     <div class="welcome-head">${mavIcon("app", 96)}<div><h1>Welcome to KorIoT Lab</h1>
       <p>Learns how your IoT devices are controlled. The emulator runs the vendor app (VTA+, eWeLink, Dairu…) and records its Wi-Fi and cloud traffic; your real phone records Bluetooth. Every action you tag becomes part of a report a KorIoT plugin is written from. Everything is downloaded into the lab folder; nothing is installed system-wide.</p></div></div>
@@ -550,7 +576,7 @@ function md(src) {
 
 // ---------------- the Dock: recipe stages ----------------
 function renderTrack() {
-  const st = S.snap.stages; let h = ""; let lastGroup = st[0] && st[0].group;
+  const st = S.snap.stages.filter((s) => s.group !== "hub"); let h = ""; let lastGroup = st[0] && st[0].group;
   st.forEach((s, i) => {
     if (s.group !== lastGroup) { h += '<li class="dock-sep" aria-hidden="true"></li>'; lastGroup = s.group; }
     const badge = s.status === "waiting" ? "!" : s.status === "failed" ? "×" : "";

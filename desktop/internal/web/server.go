@@ -16,20 +16,22 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jose00735/koriot/desktop/internal/homeapp"
 	"github.com/jose00735/koriot/desktop/internal/labapp"
 )
 
 type Server struct {
 	eng   *labapp.Engine
+	home  *homeapp.Manager
 	ui    fs.FS
 	token string
 	mux   *http.ServeMux
 }
 
-func New(eng *labapp.Engine, ui fs.FS) *Server {
+func New(eng *labapp.Engine, home *homeapp.Manager, ui fs.FS) *Server {
 	b := make([]byte, 24)
 	rand.Read(b)
-	s := &Server{eng: eng, ui: ui, token: hex.EncodeToString(b), mux: http.NewServeMux()}
+	s := &Server{eng: eng, home: home, ui: ui, token: hex.EncodeToString(b), mux: http.NewServeMux()}
 	s.routes()
 	return s
 }
@@ -78,6 +80,14 @@ func decode(r *http.Request, v any) error {
 func (s *Server) routes() {
 	m := s.mux
 	m.Handle("GET /", http.FileServer(http.FS(s.ui)))
+	if s.home != nil {
+		// one pattern per method: a method-less "/api/home/" would conflict with "GET /"
+		homeH, deskH := http.StripPrefix("/api/home", s.home.Handler()), http.StripPrefix("/api/desk", s.home.DeskHandler())
+		for _, meth := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+			m.Handle(meth+" /api/home/", homeH)
+			m.Handle(meth+" /api/desk/", deskH)
+		}
+	}
 
 	m.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, s.eng.Snapshot())

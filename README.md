@@ -8,16 +8,22 @@ New devices are learned, not hard-coded: the **lab** runs the vendor's Android a
 
 | Part | State |
 |---|---|
-| `desktop/`: **KorIoT Lab** app (Mavericks-style window, one-click setup, Dock of stages, drop-down Terminal) | **ready** |
+| `desktop/`: **KorIoT** for Windows: one Mavericks-style window with **Home** (devices, energy, automations, hubs) and **Lab** | **ready** (0.6.0) |
+| `core/`: the hub (Go): plugins, Tuya local driver 3.3/3.4/3.5, simulator, energy history, automations, API; `korhub` for the Raspberry Pi | **ready**; Tuya driver still to confirm on hardware |
+| `plugins/`: simulated outlet and bulb; generic Tuya metering outlet and RGB+CCT bulb | first set; VTA+ plugin comes from its capture report |
+| Raspberry Pi Zero 2 W as the home hub: built, deployed and synced from the PC app | **ready**, to try on the Pi |
 | `lab/`: emulator setup, mitmproxy recorder, Frida agent, BLE snoop parser, tagger, report builder (CLI) | **ready** |
-| `docs/`: architecture and plugin format | plan |
-| Go core, device dashboards, Android hub, ESP32 nodes, cloud broker, Alexa | not started |
+| `docs/`: architecture and plugin format | current |
+| Android hub, ESP32 nodes, cloud broker, Alexa, vendor-cloud routes | not started |
 
 ## Start here
 
-Install **KorIoT Lab** (see [`desktop/README.md`](desktop/README.md)), press **Set Up Everything**, then **Install Vendor App…** and **Capture**. It downloads and configures everything itself.
+Install **KorIoT** (see [`desktop/README.md`](desktop/README.md)).
 
-Prefer the command line? [`lab/README.md`](lab/README.md): one-time setup, then:
+- **Home**: Add a Simulated Outlet to try everything at once, or **Add Device** for a Tuya device with its local key. **Hubs › Set Up Raspberry Pi** moves the hub onto a Pi.
+- **Lab**: **Set Up Everything**, then **Install Vendor App…** and **Capture** to learn a new vendor app.
+
+Prefer the command line? [`lab/README.md`](lab/README.md) for the lab and [`core/README.md`](core/README.md) for the hub. For the lab:
 
 ```powershell
 python lab\labctl.py start                 # emulator (Android 11, rooted, mitmproxy CA installed)

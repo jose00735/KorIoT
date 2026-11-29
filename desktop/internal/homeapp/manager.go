@@ -1,0 +1,461 @@
+// Package homeapp is the Home section of the PC app: it runs a local hub
+// ("This PC"), pairs with hubs elsewhere (the Raspberry Pi), sends the
+// dashboard to whichever hub controls the home, and mirrors that hub's
+// config so this PC can take over if it goes down.
+package homeapp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jose00735/koriot/core/api"
+	"github.com/jose00735/koriot/core/hub"
+	"github.com/jose00735/koriot/core/plugin"
+	"github.com/jose00735/koriot/core/store"
+	"github.com/jose00735/koriot/desktop/internal/labapp"
+	"github.com/jose00735/koriot/plugins"
+)
+
+// Remote is a paired hub on another machine.
+type Remote struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Addr  string `json:"addr"`           // host:port of its API
+	Token string `json:"token"`          // hub secret from the pairing link
+	Host  string `json:"host,omitempty"` // SSH host, when this PC deployed it
+	User  string `json:"user,omitempty"`
+}
+
+type deskState struct {
+	LocalID string            `json:"local_id"`
+	Active  string            `json:"active"` // "local" or a remote id
+	Remotes []Remote          `json:"remotes"`
+	PiHost  string            `json:"pi_host"`
+	PiUser  string            `json:"pi_user"`
+	PiArch  string            `json:"pi_arch,omitempty"`
+	PiDone  map[string]string `json:"pi_done,omitempty"`        // deploy step -> detail
+	Mirror  int64             `json:"mirror_version,omitempty"` // remote config version last mirrored
+}
+
+// Manager owns the local hub and the list of remote hubs.
+type Manager struct {
+	dir   string
+	eng   *labapp.Engine
+	Local *hub.Hub
+	local http.Handler
+
+	mu    sync.Mutex
+	st    deskState
+	stop  chan struct{}
+	alive map[string]time.Time // remote id -> last successful contact
+}
+
+// New starts the local hub with data in dir.
+func New(dir string, eng *labapp.Engine) (*Manager, error) {
+	m := &Manager{dir: dir, eng: eng, stop: make(chan struct{}), alive: map[string]time.Time{}}
+	m.load()
+	if m.st.LocalID == "" {
+		h, _ := os.Hostname()
+		m.st.LocalID = "pc-" + hub.Slug(h)
+		if m.st.LocalID == "pc-" {
+			m.st.LocalID = hub.NewID("pc-")
+		}
+	}
+	if m.st.Active == "" {
+		m.st.Active = "local"
+	}
+	if m.st.PiUser == "" {
+		m.st.PiUser = "koriot"
+	}
+	if m.st.PiHost == "" {
+		m.st.PiHost = "koriot-hub.local"
+	}
+	m.save()
+	ms, errs := plugin.LoadFS(plugins.FS, "built-in")
+	extra, _ := plugin.LoadDir(filepath.Join(dir, "plugins"))
+	for k, v := range extra {
+		ms[k] = v
+	}
+	for _, e := range errs {
+		m.log("warn", "plugin: "+e.Error())
+	}
+	role := "leader"
+	if m.st.Active != "local" {
+		role = "standby"
+	}
+	h, err := hub.New(hub.Options{DataDir: dir, Plugins: ms, ID: m.st.LocalID, Name: "This PC", Role: role,
+		Logf: func(f string, a ...any) { m.log("info", fmt.Sprintf(f, a...)) }})
+	if err != nil {
+		return nil, err
+	}
+	h.Start()
+	m.Local = h
+	m.local = (&api.Server{H: h}).Handler()
+	go m.watch()
+	return m, nil
+}
+
+func (m *Manager) log(level, msg string) {
+	if m.eng != nil {
+		m.eng.Log("hub", level, msg)
+	}
+}
+
+func (m *Manager) path() string { return filepath.Join(m.dir, "desktop.json") }
+
+func (m *Manager) load() {
+	data, err := os.ReadFile(m.path())
+	if err == nil {
+		json.Unmarshal(data, &m.st)
+	}
+	if m.st.PiDone == nil {
+		m.st.PiDone = map[string]string{}
+	}
+}
+
+// save must be called with m.mu held (or before concurrency starts).
+func (m *Manager) save() {
+	os.MkdirAll(m.dir, 0o700)
+	data, _ := json.MarshalIndent(m.st, "", "  ")
+	tmp := m.path() + ".tmp"
+	if os.WriteFile(tmp, data, 0o600) == nil {
+		os.Rename(tmp, m.path())
+	}
+}
+
+// Stop closes the local hub.
+func (m *Manager) Stop() {
+	close(m.stop)
+	m.Local.Stop()
+}
+
+func (m *Manager) active() (Remote, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.st.Remotes {
+		if r.ID == m.st.Active {
+			return r, true
+		}
+	}
+	return Remote{}, false
+}
+
+// Handler serves the active hub's API (mount under /api/home/).
+func (m *Manager) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rem, ok := m.active()
+		if !ok {
+			m.local.ServeHTTP(w, r)
+			return
+		}
+		m.proxy(rem).ServeHTTP(w, r)
+	})
+}
+
+func (m *Manager) proxy(rem Remote) http.Handler {
+	target := &url.URL{Scheme: "http", Host: rem.Addr}
+	return &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.URL.Path = "/api" + pr.In.URL.Path
+			pr.Out.URL.RawPath = ""
+			pr.Out.Header.Del("Cookie")
+			pr.Out.Header.Set("Authorization", "Bearer "+rem.Token)
+			pr.Out.Header.Set("X-KorIoT-Client", "pc:"+m.st.LocalID)
+		},
+		FlushInterval: -1,
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadGateway)
+			json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("%s (%s) is not answering: %v", rem.Name, rem.Addr, err), "hub_offline": rem.ID})
+		},
+	}
+}
+
+// remoteCall calls a remote hub's API.
+func remoteCall(ctx context.Context, rem Remote, method, path string, body io.Reader, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, "http://"+rem.Addr+"/api"+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+rem.Token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	if res.StatusCode >= 300 {
+		var e struct{ Error string }
+		json.Unmarshal(data, &e)
+		if e.Error == "" {
+			e.Error = res.Status
+		}
+		return errors.New(e.Error)
+	}
+	if out != nil {
+		return json.Unmarshal(data, out)
+	}
+	return nil
+}
+
+// watch pings remotes and mirrors the active remote's config into the local hub.
+func (m *Manager) watch() {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	m.mirror()
+	for {
+		select {
+		case <-m.stop:
+			return
+		case <-t.C:
+			m.mirror()
+		}
+	}
+}
+
+func (m *Manager) mirror() {
+	rem, ok := m.active()
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var cfg store.Config
+	if err := remoteCall(ctx, rem, "GET", "/config?secrets=1", nil, &cfg); err != nil {
+		return
+	}
+	m.mu.Lock()
+	m.alive[rem.ID] = time.Now()
+	same := cfg.Version == m.st.Mirror
+	m.mu.Unlock()
+	if same {
+		return
+	}
+	if _, err := m.Local.ReplaceConfig(cfg, "mirror:"+rem.ID); err != nil {
+		m.log("warn", "could not keep a copy of "+rem.Name+"'s configuration: "+err.Error())
+		return
+	}
+	m.mu.Lock()
+	m.st.Mirror = cfg.Version
+	m.save()
+	m.mu.Unlock()
+	m.log("info", fmt.Sprintf("kept a copy of %s's configuration (version %d)", rem.Name, cfg.Version))
+}
+
+// HubView is one hub in the Hubs list.
+type HubView struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name"`
+	Addr    string    `json:"addr,omitempty"`
+	Local   bool      `json:"local"`
+	Active  bool      `json:"active"`
+	Online  bool      `json:"online"`
+	Info    *hub.Info `json:"info,omitempty"`
+	Error   string    `json:"error,omitempty"`
+	Host    string    `json:"host,omitempty"`
+	Devices int       `json:"devices"`
+	Version int64     `json:"config_version"`
+}
+
+// Hubs lists this PC and the paired hubs, checking each remote.
+func (m *Manager) Hubs(ctx context.Context) []HubView {
+	m.mu.Lock()
+	active := m.st.Active
+	remotes := append([]Remote{}, m.st.Remotes...)
+	m.mu.Unlock()
+	li := m.Local.Info()
+	cfg := m.Local.Config()
+	out := []HubView{{ID: "local", Name: "This PC", Local: true, Active: active == "local", Online: true, Info: &li, Devices: len(cfg.Devices), Version: cfg.Version}}
+	var wg sync.WaitGroup
+	views := make([]HubView, len(remotes))
+	for i, r := range remotes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			v := HubView{ID: r.ID, Name: r.Name, Addr: r.Addr, Active: active == r.ID, Host: r.Host}
+			c, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+			defer cancel()
+			var info hub.Info
+			if err := remoteCall(c, r, "GET", "/hub", nil, &info); err != nil {
+				v.Error = err.Error()
+			} else {
+				v.Online, v.Info = true, &info
+				var st struct {
+					Version int64 `json:"config_version"`
+					Devices []any `json:"devices"`
+				}
+				if remoteCall(c, r, "GET", "/state", nil, &st) == nil {
+					v.Devices, v.Version = len(st.Devices), st.Version
+				}
+				m.mu.Lock()
+				m.alive[r.ID] = time.Now()
+				m.mu.Unlock()
+			}
+			views[i] = v
+		}()
+	}
+	wg.Wait()
+	return append(out, views...)
+}
+
+// ParsePairLink reads koriot://pair?hub=…&name=…&addr=…&secret=….
+func ParsePairLink(link string) (Remote, error) {
+	link = strings.TrimSpace(link)
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != "koriot" || u.Host != "pair" {
+		return Remote{}, errors.New("that is not a KorIoT pairing link (it starts with koriot://pair?)")
+	}
+	q := u.Query()
+	r := Remote{ID: q.Get("hub"), Name: q.Get("name"), Addr: q.Get("addr"), Token: q.Get("secret")}
+	if r.ID == "" || r.Addr == "" || len(r.Token) < 16 {
+		return Remote{}, errors.New("the pairing link is incomplete")
+	}
+	if _, _, err := net.SplitHostPort(r.Addr); err != nil {
+		return Remote{}, fmt.Errorf("bad hub address %q", r.Addr)
+	}
+	if r.Name == "" {
+		r.Name = r.ID
+	}
+	return r, nil
+}
+
+// Pair checks a remote hub answers and remembers it.
+func (m *Manager) Pair(ctx context.Context, r Remote) (Remote, error) {
+	c, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	var info hub.Info
+	if err := remoteCall(c, r, "GET", "/hub", nil, &info); err != nil {
+		return r, fmt.Errorf("could not reach the hub at %s: %w", r.Addr, err)
+	}
+	if info.ID != r.ID {
+		return r, fmt.Errorf("the hub at %s is %s, not %s", r.Addr, info.ID, r.ID)
+	}
+	if info.Name != "" {
+		r.Name = info.Name
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i, x := range m.st.Remotes {
+		if x.ID == r.ID {
+			if r.Host == "" {
+				r.Host, r.User = x.Host, x.User
+			}
+			m.st.Remotes[i] = r
+			m.save()
+			return r, nil
+		}
+	}
+	m.st.Remotes = append(m.st.Remotes, r)
+	m.save()
+	m.log("ok", fmt.Sprintf("paired with %s (%s)", r.Name, r.Addr))
+	return r, nil
+}
+
+// Forget removes a paired hub.
+func (m *Manager) Forget(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.st.Active == id {
+		return errors.New("make another hub the active one first")
+	}
+	out := m.st.Remotes[:0]
+	for _, r := range m.st.Remotes {
+		if r.ID != id {
+			out = append(out, r)
+		}
+	}
+	m.st.Remotes = out
+	m.save()
+	return nil
+}
+
+// Activate chooses which hub controls the home. Only one hub should talk to
+// the devices, so this PC's hub goes on standby while a remote one leads.
+func (m *Manager) Activate(id string) error {
+	m.mu.Lock()
+	if id != "local" {
+		found := false
+		for _, r := range m.st.Remotes {
+			if r.ID == id {
+				found = true
+			}
+		}
+		if !found {
+			m.mu.Unlock()
+			return errors.New("unknown hub")
+		}
+	}
+	m.st.Active = id
+	m.st.Mirror = 0
+	m.save()
+	m.mu.Unlock()
+	if id == "local" {
+		m.Local.SetRole("leader")
+		m.log("ok", "this PC now controls the home")
+	} else {
+		m.Local.SetRole("standby")
+		r, _ := m.active()
+		m.log("ok", r.Name+" now controls the home; this PC keeps a copy of its configuration")
+		go m.mirror()
+	}
+	return nil
+}
+
+// Push sends this PC's configuration (with device keys) to a remote hub.
+func (m *Manager) Push(ctx context.Context, id string) (int64, error) {
+	var rem Remote
+	m.mu.Lock()
+	for _, r := range m.st.Remotes {
+		if r.ID == id {
+			rem = r
+		}
+	}
+	m.mu.Unlock()
+	if rem.ID == "" {
+		return 0, errors.New("unknown hub")
+	}
+	body, _ := json.Marshal(m.Local.Config())
+	var out store.Config
+	if err := remoteCall(ctx, rem, "POST", "/config/replace", strings.NewReader(string(body)), &out); err != nil {
+		return 0, err
+	}
+	m.log("ok", fmt.Sprintf("sent this PC's home (%d devices) to %s", len(out.Devices), rem.Name))
+	return out.Version, nil
+}
+
+// DeskState returns the desktop-side settings.
+func (m *Manager) DeskState() deskState {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.st
+	s.Remotes = nil
+	return s
+}
+
+// SetPi stores the Raspberry Pi's SSH address.
+func (m *Manager) SetPi(host, user string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	host, user = strings.TrimSpace(host), strings.TrimSpace(user)
+	if host != m.st.PiHost || user != m.st.PiUser {
+		m.st.PiDone = map[string]string{}
+	}
+	m.st.PiHost, m.st.PiUser = host, user
+	m.save()
+}

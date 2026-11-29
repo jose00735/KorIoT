@@ -1,6 +1,7 @@
-// KorIoT desktop. Today it hosts one section, the Lab: a one-window recipe
-// that sets up an Android emulator, intercepts vendor IoT apps and produces
-// capture reports for plugin creation.
+// KorIoT desktop: one Mavericks window with two sections. Home runs the
+// KorIoT hub on this PC (or controls the one on the Raspberry Pi) with
+// dashboards for every device; the Lab sets up an Android emulator,
+// intercepts vendor IoT apps and produces capture reports for plugins.
 package main
 
 import (
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/jose00735/koriot/desktop/internal/homeapp"
 	"github.com/jose00735/koriot/desktop/internal/labapp"
 	"github.com/jose00735/koriot/desktop/internal/web"
 )
@@ -21,7 +23,7 @@ import (
 //go:embed ui
 var uiFiles embed.FS
 
-var version = "0.5.3"
+var version = "0.6.0"
 
 func main() {
 	browser := flag.Bool("browser", false, "serve the UI and print its URL instead of opening a window")
@@ -37,23 +39,29 @@ func main() {
 	}
 	eng, err := labapp.NewEngine(paths)
 	if err != nil {
-		fatal("KorIoT Lab could not start", err)
+		fatal("KorIoT could not start", err)
 	}
+	home, err := homeapp.New(filepath.Join(filepath.Dir(paths.Root), "home"), eng)
+	if err != nil {
+		fatal("KorIoT could not start its hub", err)
+	}
+	eng.AddStages(home.PiStages()...)
 	ui, _ := fs.Sub(uiFiles, "ui")
-	srv := web.New(eng, ui)
+	srv := web.New(eng, home, ui)
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		fatal("KorIoT Lab could not open its local port", err)
+		fatal("KorIoT could not open its local port", err)
 	}
 	go http.Serve(ln, srv)
 	url := fmt.Sprintf("http://%s/?t=%s", ln.Addr().String(), srv.Token())
 	log.Printf("KorIoT %s listening on %s", version, ln.Addr())
-	eng.Log("vm", "info", "KorIoT Lab "+version+" · lab folder "+paths.Root)
+	eng.Log("vm", "info", "KorIoT "+version+" · lab folder "+paths.Root)
 
 	if *browser || !openWindow(url, paths.Root, *nativeFrame || os.Getenv("KORIOT_NATIVE_FRAME") == "1") {
-		fmt.Println("KorIoT Lab is running at:", url)
+		fmt.Println("KorIoT is running at:", url)
 		fmt.Println("Press Ctrl+C to quit.")
 		select {}
 	}
+	home.Stop()
 	eng.Shutdown()
 }
