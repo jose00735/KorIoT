@@ -396,3 +396,17 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 .found .list td { vertical-align: middle; }
 .found code { font: 11px var(--mono); }
 .field .app-other { margin-top: 6px; }
+
+/* Android app / Pi web page: Home only, touch-sized controls */
+body.shell-phone #sec-lab, body.shell-pi #sec-lab { display: none; }
+body.shell-phone button, body.shell-phone .btn, body.shell-phone select, body.shell-phone .input { min-height: 32px; }
+body.shell-phone .win { border-radius: 0; }
+body.shell-phone .titlerow, body.shell-phone #vm-pill-text, body.shell-phone #vm-pill { display: none; }
+@media (max-width: 760px) {
+  body.shell-phone .sidebar { display: none; }
+  body.shell-phone .wbody { grid-template-columns: minmax(0,1fr); }
+  body.shell-phone .h-empty { flex-wrap: wrap; }
+  body.shell-phone .cards { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  body.shell-phone .toolbar { flex-wrap: wrap; gap: 4px; }
+  body.shell-phone .tabbar { overflow-x: auto; }
+}

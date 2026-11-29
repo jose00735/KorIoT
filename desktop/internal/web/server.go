@@ -36,6 +36,13 @@ func New(eng *labapp.Engine, home *homeapp.Manager, ui fs.FS) *Server {
 	return s
 }
 
+// SetToken replaces the session token (the Android app chooses it and passes it in).
+func (s *Server) SetToken(t string) {
+	if len(t) >= 16 {
+		s.token = t
+	}
+}
+
 // Token must be passed once as ?t= in the start URL; it is then kept in a cookie.
 func (s *Server) Token() string { return s.token }
 
@@ -87,6 +94,11 @@ func (s *Server) routes() {
 			m.Handle(meth+" /api/home/", homeH)
 			m.Handle(meth+" /api/desk/", deskH)
 		}
+	}
+
+	if s.eng == nil {
+		s.phoneRoutes()
+		return
 	}
 
 	m.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
@@ -370,5 +382,39 @@ func (s *Server) routes() {
 		s.eng.Log("shell", "cmd", "PS koriot-lab> "+req.Cmd)
 		s.eng.Shell(req.Cmd)
 		writeJSON(w, map[string]bool{"ok": true})
+	})
+}
+
+// phoneRoutes serves the shell without the Lab (the Android app, the Pi's web
+// page): an empty lab state that tells the UI which shell it is in, and an
+// event stream that only keeps the connection alive (Home has its own).
+func (s *Server) phoneRoutes() {
+	shell := os.Getenv("KORIOT_SHELL")
+	if shell == "" {
+		shell = "phone"
+	}
+	s.mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"stages": []any{}, "running": "", "settings": map[string]any{}, "prompts": []any{},
+			"procs": map[string]any{}, "vm": map[string]any{"state": "off"}, "capture": nil, "paths": map[string]any{},
+			"flags": map[string]any{}, "os": "android", "logs": []any{}, "apps": []any{}, "shell": shell})
+	})
+	s.mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
+		fl, ok := w.(http.Flusher)
+		if !ok {
+			http.Error(w, "streaming unsupported", 500)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		tick := time.NewTicker(20 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-tick.C:
+				fmt.Fprint(w, ": ping\n\n")
+				fl.Flush()
+			}
+		}
 	})
 }

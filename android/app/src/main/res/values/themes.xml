@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.KorIoT" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:statusBarColor">#D6D6D6</item>
+        <item name="android:navigationBarColor">#ECECEC</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
+</resources>

@@ -5,10 +5,9 @@
 package main
 
 import (
-	"embed"
 	"flag"
 	"fmt"
-	"io/fs"
+	kui "github.com/jose00735/koriot/desktop/ui"
 	"log"
 	"net"
 	"net/http"
@@ -20,10 +19,7 @@ import (
 	"github.com/jose00735/koriot/desktop/internal/web"
 )
 
-//go:embed ui
-var uiFiles embed.FS
-
-var version = "0.10.1"
+var version = "0.11.0"
 
 func main() {
 	browser := flag.Bool("browser", false, "serve the UI and print its URL instead of opening a window")
@@ -46,8 +42,7 @@ func main() {
 		fatal("KorIoT could not start its hub", err)
 	}
 	eng.AddStages(home.PiStages()...)
-	ui, _ := fs.Sub(uiFiles, "ui")
-	srv := web.New(eng, home, ui)
+	srv := web.New(eng, home, kui.FS)
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		fatal("KorIoT could not open its local port", err)

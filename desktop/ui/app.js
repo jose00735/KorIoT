@@ -62,6 +62,15 @@ const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 // ---------------- boot ----------------
 async function boot() {
   S.snap = await api("/api/state");
+  // the Android app and the Pi show Home only: the Lab lives on the PC
+  if (S.snap.shell) {
+    S.section = "home";
+    document.body.classList.add("shell-" + S.snap.shell);
+    if (window.KorAndroid && KorAndroid.userName) {
+      const n = KorAndroid.userName();
+      if (n) setTimeout(() => { if (window.setStatus) setStatus("Hola, " + n); }, 400);
+    }
+  }
   for (const l of S.snap.logs || []) appendLog(l, false);
   S.sessions = (await api("/api/sessions").catch(() => [])) || [];
   renderAll();
@@ -403,6 +412,10 @@ function howItRuns(src, pkg) {
     "Press Stop. The lab asks the phone for a bug report, keeps only its Bluetooth log, lines up the phone's clock with this PC, and deletes the rest of the bug report (1 to 3 minutes; keep the phone connected and unlocked).",
     "Build Report: Bluetooth writes and notifications appear per action, next to anything else you recorded.",
   ];
+  if (S.phone && S.phone.xiaomi) {
+    phone[0] += " <b>Xiaomi phone:</b> don't restart it or turn Bluetooth off during the capture; both erase the log.";
+    phone[2] = "Press Stop with the phone <b>unlocked on the home screen</b>. The lab opens the dialer and types <code>*#*#284#*#*</code> (Xiaomi's log tool), waits for its package (1 to 3 minutes), keeps only the Bluetooth log and offers to delete the package from the phone. Xiaomi keeps only the last several minutes, so stop soon after the last action.";
+  }
   const both = [
     "Log in to the same account in the emulator and on your phone.",
     `The emulator records the cloud side${wg ? " (switch the <b>koriot</b> tunnel on in its WireGuard app)" : ""}; your phone records Bluetooth.`,
@@ -425,7 +438,7 @@ function phoneLine() {
     ? `${icon("alert", "status-ic s-waiting")}Phone connected, waiting for “Allow USB debugging?” on the phone`
     : `${icon("alert", "status-ic s-waiting")}No phone connected${ph.set_up ? " (plug it in with USB debugging on)" : ""}`;
   const snoop = { full: [true, "Bluetooth log on"], unknown: [true, "Bluetooth log (cannot be checked on this phone)"], filtered: [false, "Bluetooth log is Filtered: set it to Enabled"], disabled: [false, "Bluetooth log is off"] }[ph.snoop] || [false, ph.snoop];
-  return `${icon(snoop[0] ? "check" : "alert", "status-ic " + (snoop[0] ? "s-done" : "s-waiting"))}${esc(`${ph.maker} ${ph.model}`.trim())} · Android ${esc(ph.android)} · ${snoop[1]}`;
+  return `${icon(snoop[0] ? "check" : "alert", "status-ic " + (snoop[0] ? "s-done" : "s-waiting"))}${esc(`${ph.maker} ${ph.model}`.trim())} · Android ${esc(ph.android)} · ${snoop[1]}${ph.xiaomi ? " · log via Xiaomi's log tool" : ""}`;
 }
 
 function renderCapture() {

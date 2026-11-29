@@ -138,6 +138,9 @@ func (e *Engine) StartCapture(name, pkg, source string, frida bool) (*CaptureSta
 			return nil, errors.New("the phone's Bluetooth HCI snoop log is set to Filtered: set it to Enabled (run the “Phone” stage)")
 		}
 		phone = info.Serial
+		if info.Xiaomi {
+			e.Log("capture", "info", XiaomiTips)
+		}
 	}
 	if pkg == "" {
 		pkg = e.Settings().Package

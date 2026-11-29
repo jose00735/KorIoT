@@ -29,6 +29,8 @@ type PhoneInfo struct {
 	Pending   bool   `json:"pending"` // waiting for "Allow USB debugging?"
 	SetUp     bool   `json:"set_up"`  // the Phone stage finished for this phone
 	Ready     bool   `json:"ready"`   // connected and the snoop log records full packets
+	Xiaomi    bool   `json:"xiaomi"`  // MIUI/HyperOS: the log comes from Xiaomi's own log tool
+	Tips      string `json:"tips,omitempty"`
 }
 
 func (e *Engine) phoneSerial() (serial string, pending bool) {
@@ -56,6 +58,10 @@ func (e *Engine) snoopMode(serial string) string {
 	case "disabled":
 		return "disabled"
 	}
+	// newer builds (Xiaomi HyperOS, Android 15+) have no property: ask the Bluetooth stack
+	if m := e.snoopFromDumpsys(serial); m != "" {
+		return m
+	}
 	// older Android versions use a secure setting instead
 	v, _ := e.adbQuick(5*time.Second, serial, "shell", "settings", "get", "secure", "bluetooth_hci_log")
 	switch strings.TrimSpace(v) {
@@ -81,6 +87,9 @@ func (e *Engine) Phone() PhoneInfo {
 		Android: get("ro.build.version.release"), Snoop: e.snoopMode(serial)}
 	p.SetUp = e.flag("phone") != ""
 	p.Ready = p.Snoop == "full" || p.Snoop == "unknown"
+	if p.Xiaomi = e.isXiaomi(serial, p.Maker); p.Xiaomi {
+		p.Tips = XiaomiTips
+	}
 	return p
 }
 
@@ -189,6 +198,14 @@ func stagePhone(c *Ctx) error {
 		info.Snoop = c.e.snoopMode(serial)
 	}
 	c.OK("Bluetooth HCI snoop log: %s", info.Snoop)
+	if info.Xiaomi {
+		if _, err := c.Ask("guide", "Xiaomi phones: how the Bluetooth log is collected",
+			"Your "+info.Maker+" "+info.Model+" records the Bluetooth log but leaves it out of normal bug reports. "+
+				"When a capture stops, the lab collects it with Xiaomi's own log tool instead:\n\n"+XiaomiTips+
+				"\n\nIf the phone is locked when you stop, the lab asks you to dial *#*#284#*#* yourself.", "Got It"); err != nil {
+			return err
+		}
+	}
 
 	c.Info("restarting Bluetooth on the phone so the log starts recording…")
 	restarted := false
@@ -257,7 +274,15 @@ func (c *Ctx) pullPhoneLog(dir, serial string, offset float64) (int, error) {
 		}
 		os.Remove(local)
 	}
-	// 2. otherwise through a bug report (no root needed)
+	// 2. Xiaomi: the bug report never has it; Xiaomi's own log tool does
+	if len(logs) == 0 && e.isXiaomi(serial, "") {
+		got, err := c.pullXiaomiLog(dir, serial)
+		if err != nil {
+			return 0, err
+		}
+		logs = got
+	}
+	// 3. otherwise through a bug report (no root needed)
 	if len(logs) == 0 {
 		c.Info("asking the phone for a bug report; it contains the Bluetooth log. This takes 1 to 3 minutes: keep the phone connected and unlocked.")
 		zipPath := filepath.Join(dir, "phone-bugreport.zip")

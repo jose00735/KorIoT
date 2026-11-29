@@ -95,7 +95,7 @@ func New(dir string, eng *labapp.Engine) (*Manager, error) {
 	if m.st.Active != "local" {
 		role = "standby"
 	}
-	h, err := hub.New(hub.Options{DataDir: dir, Plugins: ms, ID: m.st.LocalID, Name: "This PC", Role: role,
+	h, err := hub.New(hub.Options{DataDir: dir, Plugins: ms, ID: m.st.LocalID, Name: localName(), Role: role,
 		Logf: func(f string, a ...any) { m.log("info", fmt.Sprintf(f, a...)) }})
 	if err != nil {
 		return nil, err
@@ -281,7 +281,7 @@ func (m *Manager) Hubs(ctx context.Context) []HubView {
 	m.mu.Unlock()
 	li := m.Local.Info()
 	cfg := m.Local.Config()
-	out := []HubView{{ID: "local", Name: "This PC", Local: true, Active: active == "local", Online: true, Info: &li, Devices: len(cfg.Devices), Version: cfg.Version}}
+	out := []HubView{{ID: "local", Name: localName(), Local: true, Active: active == "local", Online: true, Info: &li, Devices: len(cfg.Devices), Version: cfg.Version}}
 	var wg sync.WaitGroup
 	views := make([]HubView, len(remotes))
 	for i, r := range remotes {
@@ -458,4 +458,13 @@ func (m *Manager) SetPi(host, user string) {
 	}
 	m.st.PiHost, m.st.PiUser = host, user
 	m.save()
+}
+
+// localName is how this device's own hub is called: "This PC", or "This
+// phone" inside the Android app.
+func localName() string {
+	if os.Getenv("KORIOT_SHELL") == "phone" {
+		return "This phone"
+	}
+	return "This PC"
 }
