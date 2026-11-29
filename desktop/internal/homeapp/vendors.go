@@ -26,6 +26,8 @@ type vendorDef struct {
 var vendorDefs = []vendorDef{
 	{ID: "vta-plus", Name: "VTA+", Package: "com.smart.vta",
 		Base: tuya.Profile{Vendor: "VTA+", Package: "com.smart.vta", Host: "a1-us.iotbing.com", AppVersion: "1.2.4", SDKVersion: "7.9.0"}},
+	{ID: "ozom", Name: "OZOM", Package: "com.sodimac.ozomv2",
+		Base: tuya.Profile{Vendor: "OZOM", Package: "com.sodimac.ozomv2", Host: "a1-us.ozomsmarthome.com", AppVersion: "1.1.4", SDKVersion: "7.11.0"}},
 }
 
 func vendorByID(id string) (vendorDef, bool) {

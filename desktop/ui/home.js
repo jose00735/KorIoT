@@ -178,6 +178,7 @@ const Home = (() => {
   function onAction(name) {
     if (name.startsWith("tab:")) return select(name.slice(4));
     if (name.startsWith("vendor:")) return vendorSheet(name.slice(7));
+    if (name === "vendors") return vendorChooser();
     switch (name) {
       case "add": return addDeviceSheet();
       case "scan": return scanSheet();
@@ -219,7 +220,7 @@ const Home = (() => {
     if (!all.length) {
       h += `<div class="h-empty">${mavIcon("outlet", 72)}<div><b>No devices yet</b>
         <p>Add a simulated outlet to try dashboards, energy and automations right away, add a real Tuya device with its local key, or scan your Wi-Fi to find devices.</p>
-        <div class="h-empty-btns"><button class="btn primary" id="add-demo">Add a Simulated Outlet</button><button class="btn" data-act="h:add">Add Device…</button><button class="btn" data-act="h:scan">Scan the Network…</button><button class="btn" data-act="h:vendor:vta-plus">Import from VTA+…</button></div></div></div>`;
+        <div class="h-empty-btns"><button class="btn primary" id="add-demo">Add a Simulated Outlet</button><button class="btn" data-act="h:add">Add Device…</button><button class="btn" data-act="h:scan">Scan the Network…</button><button class="btn" data-act="h:vendors">Import from an App Account…</button></div></div></div>`;
     } else if (!list.length) {
       h += `<p class="muted">No devices in this room yet.</p>`;
     } else {
@@ -414,7 +415,7 @@ const Home = (() => {
               <label class="field"><span>Protocol</span><select class="input" id="ad-ver">${["3.3", "3.4", "3.5"].map((v) => `<option ${v === (prefill.version || "3.3") ? "selected" : ""}>${v}</option>`).join("")}</select></label>
               <label class="field wide"><span>Device ID</span><input class="input" id="ad-rid" value="${esc(prefill.id || "")}" placeholder="bf1234567890abcdef" spellcheck="false"></label>
               <label class="field wide"><span>Local key (16 characters)</span><input class="input" id="ad-key" type="password" autocomplete="off" spellcheck="false" placeholder="from the vendor app's device list"></label>`;
-            $("#ad-help", dl).textContent = "Scan the Network finds the IP, ID and protocol. The local key comes from the vendor's cloud: Import from VTA+ brings in every device with its key. It stays on the hub.";
+            $("#ad-help", dl).textContent = "Scan the Network finds the IP, ID and protocol. The local key comes from the vendor's cloud: Accounts (VTA+, OZOM) brings in every device with its key. It stays on the hub.";
           } else {
             $("#ad-conn", dl).innerHTML = "";
             $("#ad-help", dl).textContent = "This device type has no connection settings yet.";
@@ -474,6 +475,19 @@ const Home = (() => {
   // ---------------- vendor accounts ----------------
   // Sign in to a vendor cloud (as its app does) and bring in the account's
   // devices with their local keys. The password is used once, never saved.
+  async function vendorChooser() {
+    let vs;
+    try { vs = await dapi("/vendors"); } catch (e) { return showMessage("This needs the KorIoT app on your PC.", e.message); }
+    if (vs.length === 1) return vendorSheet(vs[0].id);
+    localDialog(hsheet("cloud", "App Accounts", `<p>Sign in with the account you use in a vendor's app, and KorIoT brings in its devices with their local keys.</p>
+      <table class="list"><tbody>${vs.map((v) => `<tr><td><b>${esc(v.name)}</b><br><span class="muted">${v.signed_in ? "signed in" + (v.email ? " as " + esc(v.email) : "") : v.ready ? "ready to sign in" : "needs the app's keys first"}</span></td>
+        <td style="width:120px;text-align:right"><button class="btn" data-pick="${esc(v.id)}">Open…</button></td></tr>`).join("")}</tbody></table>`,
+      `<button class="btn" id="vc-close">Close</button>`), (dl, close) => {
+      $("#vc-close", dl).onclick = close;
+      $$("[data-pick]", dl).forEach((b) => (b.onclick = () => { close(); vendorSheet(b.dataset.pick); }));
+    });
+  }
+
   async function vendorSheet(id) {
     let vs;
     try { vs = await dapi("/vendors"); } catch (e) { return showMessage("This needs the KorIoT app on your PC.", e.message); }
@@ -492,7 +506,7 @@ const Home = (() => {
         const keysStep = () => {
           btns.innerHTML = `<button class="btn primary" id="vs-read" ${v.can_read ? "" : "disabled"}>Read Keys from ${esc(v.name)}</button>`;
           body.innerHTML = `<p>KorIoT signs in to ${esc(v.name)}'s cloud the same way the ${esc(v.name)} app does. To do that it needs the app's own keys, read once from the app in the Lab's emulator. They stay on this PC.</p>
-            <ol class="steps-list"><li>In the Lab, start the emulator ${v.can_read ? `<span class="val s-done">${icon("check", "status-ic")}running</span>` : ""}.</li>
+            <ol class="steps-list"><li>In the Lab, start the emulator.${v.can_read ? ` <span class="val s-done">${icon("check", "status-ic")}running</span>` : ""}</li>
             <li>Open ${esc(v.name)} there. It doesn't matter whether you're signed in.</li><li>Click <b>Read Keys from ${esc(v.name)}</b>. It takes about 15 seconds.</li></ol>
             <p class="t-err" id="vs-err"></p>`;
           $("#vs-read", dl).onclick = () => {

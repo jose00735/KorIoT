@@ -258,7 +258,8 @@ function secrets(samples, signInputs) {
           out.samples.push({ requestId: rid, ecode, key: hex(k), key_text: utf8(k) });
         } catch (e) { out.samples.push({ requestId: rid, ecode, error: String(e) }); }
       }
-      for (const s of signInputs || []) {
+      if (!signInputs || !signInputs.length) signInputs = ["a=koriot.check||time=1", "requestId=00000000-0000-4000-8000-000000000000||v=1.0"];
+      for (const s of signInputs) {
         try {
           const r = NS.doCommandNative(ctx, 1, str(s).getBytes(), null, out.mD === true);
           out.signs.push({ input: s, sign: javaValue(r) });
@@ -315,6 +316,11 @@ function whenAppLoaded(name, fn) {
     const app = Java.use("android.app.ActivityThread").currentApplication();
     if (app) return run(app.getClassLoader());
   } catch (_) {}
+  // after a spawn, Java.perform waits for the app's class loader, so it is
+  // usually there already even though the app object isn't published yet
+  try {
+    if (Java.classFactory.loader !== null) return run(Java.classFactory.loader);
+  } catch (_) {}
   tryHook("Application.attach (" + name + ")", () => {
     const A = Java.use("android.app.Application");
     const attach = A.attach.overload("android.content.Context");
@@ -367,6 +373,35 @@ function gms(f) {
 // licence with the Play Store, which the emulator doesn't have, and shows
 // "Something went wrong. Check that Google Play is enabled…". The app is the
 // untouched one from your phone, where that check passes; skip it here.
+// If the licence check still fails somewhere, it ends the app (which then
+// restarts without Frida). Refuse exits that come from the licence code.
+function noLicenceExit() {
+  const Log = Java.use("android.util.Log");
+  const Ex = Java.use("java.lang.Exception");
+  const fromLicence = () => /pairip|licensecheck/.test(String(Log.getStackTraceString(Ex.$new())));
+  tryHook("System.exit (licence)", () => {
+    const S = Java.use("java.lang.System");
+    S.exit.implementation = function (code) {
+      if (fromLicence()) { emit({ type: "appcheck", what: "blocked exit", arg: "System.exit(" + code + ")", stack: stack() }); return; }
+      return this.exit(code);
+    };
+  });
+  tryHook("Process.killProcess (licence)", () => {
+    const P = Java.use("android.os.Process");
+    P.killProcess.implementation = function (pid) {
+      if (fromLicence()) { emit({ type: "appcheck", what: "blocked exit", arg: "killProcess(" + pid + ")", stack: stack() }); return; }
+      return this.killProcess(pid);
+    };
+  });
+  tryHook("Activity.finishAffinity (licence)", () => {
+    const A = Java.use("android.app.Activity");
+    A.finishAffinity.implementation = function () {
+      if (fromLicence()) { emit({ type: "appcheck", what: "blocked exit", arg: "finishAffinity", stack: stack() }); return; }
+      return this.finishAffinity();
+    };
+  });
+}
+
 function pairip(f) {
   const checks = ["initializeLicenseCheck", "connectToLicensingService", "checkLicenseInternal",
     "startPaywallActivity", "startErrorDialogActivity", "handleError"];
@@ -446,7 +481,7 @@ function appChecks() {
 // The emulator is rooted (that's how Frida and the certificate get in), and
 // some apps refuse to run on a rooted phone. Hide the usual signs, in Java and
 // in native code, and log every probe as a "root probe" app check.
-const ROOT_PATH = /(\/su$|\/su\/|\/sbin\/.magisk|magisk|busybox|superuser|supersu|daemonsu|xposed|frida|re\.frida)/i;
+const ROOT_PATH = /(\/su$|\/su\/|\/sbin\/.magisk|magisk|busybox|superuser|supersu|daemonsu|xposed|frida-server|re\.frida\.server)/i;
 const ROOT_PKGS = ["com.topjohnwu.magisk", "eu.chainfire.supersu", "com.noshufou.android.su", "com.noshufou.android.su.elite",
   "com.koushikdutta.superuser", "com.thirdparty.superuser", "com.yellowes.su", "com.kingroot.kinguser", "com.kingo.root",
   "com.smedialink.oneclickroot", "com.zhiqupk.root.global", "com.alephzain.framaroot", "de.robv.android.xposed.installer",
@@ -566,6 +601,7 @@ Java.perform(() => {
   unpin();
   crypto();
   hideRootJava();
+  noLicenceExit();
   appChecks();
   whenAppLoaded("app checks", (f) => {
     emit({ type: "appcheck", what: "app class loader ready" });
