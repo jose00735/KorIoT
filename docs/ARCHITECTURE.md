@@ -29,6 +29,12 @@ flowchart LR
   NODE <--> REMOTE["Devices at other sites"]
   ALEXA["Alexa Smart Home skill"] --> LAMBDA["Go Lambda"] <--> BROKER
   CORE1 <-.->|"pairing + state sync"| CORE2
+  subgraph Pi["Home hub: Raspberry Pi Zero 2 W (planned)"]
+    CORE3["Go core: leader<br/>korhub (linux/arm64)"]
+  end
+  CORE2 -->|"build + deploy over SSH,<br/>config sync"| CORE3
+  CORE3 <--> BROKER
+  CORE3 <-->|"local routes"| DEV
 ```
 
 ## Components
@@ -64,7 +70,7 @@ core/
   hub/         wires everything; roles/rooms ACL; leader/follower
   api/         REST + Server-Sent Events, token auth
   mobile/      gomobile-friendly facade (strings in, strings out)
-  cmd/korhub/  headless hub binary (Linux/Windows/Raspberry Pi)
+  cmd/korhub/  headless hub binary (Linux/Windows; Raspberry Pi Zero 2 W as the home hub)
 ```
 
 **Why no third-party Go modules:** the core is embedded in Android through gomobile and in small binaries. A dependency-free core builds anywhere, keeps the AAR small and avoids supply-chain risk. The MQTT client implements only what KorIoT uses.
@@ -93,11 +99,23 @@ A plugin is declarative: it binds capabilities to raw values of a **driver famil
 
 Plugins are hot-installable: the hub watches its `plugins/` folder and the UI can import a plugin file. A future option is WASM driver plugins (wazero on Go), so new protocols could ship without a core release.
 
-### Phone ↔ PC pairing
+### Where the core runs: home hub, PC and phone
 
-- The phone hub is the **leader**: it runs automations and owns the event log. The PC is a **follower**: it mirrors state, shows dashboards, and can command devices directly when on the same LAN.
-- Pairing: the phone shows a QR code with `koriot://pair?hub=<id>&addr=<ip:port>&secret=<32 bytes>`. The PC scans it (or pastes it) and both derive an API token from the secret. On the LAN they find each other with mDNS `_koriot._tcp`; away from home they meet on the broker.
-- Failover: if the leader's heartbeat is missing for 2 minutes, the follower takes over automations until the leader returns, so the house does not stop when the phone's battery dies.
+The same core runs in three places, with different jobs:
+
+| Place | Role | Build |
+|---|---|---|
+| **Raspberry Pi Zero 2 W** (home hub, planned) | **Leader**: always on at home; owns automations, the event log, energy history, vendor accounts and device keys; controls devices on local routes; one connection to the broker | `cmd/korhub`, `linux/arm64`, systemd service |
+| **PC** (Windows) | **Development and test host**, and until the Pi exists, the leader itself. Holds the project, builds the hub binary and deploys it to the Pi; afterwards a follower with dashboards | `desktop/` |
+| **Phone** (Android) | Follower and remote control; leader only when no home hub exists | `android/` |
+
+- **Build and deploy from the PC:** the desktop app's **Hubs** section cross-compiles `korhub` for the Pi (Go needs no toolchain beyond itself for `GOOS=linux GOARCH=arm64`), copies it with the plugins over SSH, installs or updates the systemd unit and restarts it. The first time, it also offers to prepare the SD card's first-boot settings (Wi-Fi, hostname, SSH key) so the Pi needs no screen or keyboard.
+- **Config sync:** homes, rooms, users, devices, vendor accounts, keys, automations and dashboards live in one versioned config. The PC pushes it to the Pi when deploying; after that the Pi is authoritative and every change (from any app) goes through it and is mirrored back to the PC and phone, so each keeps a copy and can work alone. Conflicts resolve by the newest version per item. Keys and tokens travel only over the paired, encrypted connection.
+- **Independence:** the Pi keeps running automations, schedules and history with the PC off and the phone away. The PC and phone keep their last copy, so they can still show state and control devices locally if the Pi is down.
+- **Pairing:** the leader shows (or the PC prints, for the headless Pi) `koriot://pair?hub=<id>&addr=<ip:port>&secret=<32 bytes>`; the other app scans or pastes it and both derive an API token from the secret. On the LAN they find each other with mDNS `_koriot._tcp`; away from home they meet on the broker.
+- **Failover:** if the leader's heartbeat is missing for 2 minutes, a follower at home takes over automations until the leader returns.
+- **Safety timers live in the devices:** limits such as an outlet's max on-time are also written into the device's own countdown or schedule data points when the device has them, so they hold even if every hub is down.
+- **Pi Zero 2 W notes:** write energy samples in batches (SD card wear); a high-endurance card and a 5 V 2.5 A supply; Wi-Fi and Bluetooth share one radio, so distant Bluetooth devices go through an ESP32 node.
 
 ### Routes and remote access
 
