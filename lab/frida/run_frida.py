@@ -52,6 +52,23 @@ def main() -> None:
 
     session_dir = Path(args.session)
     session_dir.mkdir(parents=True, exist_ok=True)
+    log = (session_dir / "frida-run.log").open("a", encoding="utf-8")
+
+    class Tee:  # everything this script prints also lands in the session folder
+        def __init__(self, stream):
+            self.stream = stream
+
+        def write(self, text):
+            self.stream.write(text)
+            log.write(text)
+            log.flush()
+
+        def flush(self):
+            self.stream.flush()
+
+    sys.stdout, sys.stderr = Tee(sys.stdout), Tee(sys.stderr)
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), "run_frida", " ".join(sys.argv[1:]), flush=True)
+    session_dir.mkdir(parents=True, exist_ok=True)
     out = (session_dir / "frida.jsonl").open("a", encoding="utf-8")
     lock = threading.Lock()
 
@@ -144,4 +161,11 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        traceback.print_exc()  # goes to frida-run.log too
+        sys.exit(1)
