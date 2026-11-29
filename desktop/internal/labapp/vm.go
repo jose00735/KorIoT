@@ -107,10 +107,18 @@ func (e *Engine) pollVM() {
 	if changed || vm.State == "on" {
 		e.bus.Publish(Event{T: "vm", Data: vm})
 	}
-	if booted && e.flag("frida") != "" {
+	if booted && (e.flag("rooted") != "" || e.flag("frida") != "") {
 		go func() {
-			if err := e.startFridaServer(vm.Serial); err != nil {
-				e.Log("vm", "warn", err.Error())
+			// the CA lives in memory: re-add it after every boot, before apps start talking
+			if e.flag("rooted") != "" {
+				if _, err := e.injectCA(vm.Serial); err != nil {
+					e.Log("vm", "warn", err.Error())
+				}
+			}
+			if e.flag("frida") != "" {
+				if err := e.startFridaServer(vm.Serial); err != nil {
+					e.Log("vm", "warn", err.Error())
+				}
 			}
 		}()
 	}
@@ -148,7 +156,8 @@ func (e *Engine) PowerOn() error {
 		return nil
 	}
 	s := e.Settings()
-	args := []string{"-avd", avdName, "-writable-system", "-no-snapshot", "-netdelay", "none",
+	// no -writable-system: the lab never modifies /system any more
+	args := []string{"-avd", avdName, "-no-snapshot", "-no-metrics", "-netdelay", "none",
 		"-netspeed", "full", "-memory", strconv.Itoa(s.RAMMB), "-gpu", "auto"}
 	if s.Bluetooth {
 		if err := e.startBridge(); err != nil {

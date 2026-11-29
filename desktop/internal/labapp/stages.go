@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -39,15 +40,15 @@ func (e *Engine) recipe() []*Stage {
 			Summary: "Installs uv, a private Python, and mitmproxy, Frida and Bumble in a virtual environment.",
 			run:     stagePython, check: pythonReady},
 		{ID: "root", Title: "Boot & root", Group: "setup",
-			Summary: "First boot: root, writable system, mitmproxy CA installed as a system certificate.",
-			run:     stageRoot, check: func(e *Engine) bool { return e.flag("rooted") == systemImage && avdReady(e) }},
+			Summary: "First boot: root, and the mitmproxy CA added to Android's trusted certificates (in memory, re-added at every boot).",
+			run:     stageRoot, check: func(e *Engine) bool { return avdReady(e) && e.flag("rooted") == deviceID(e) }},
 		{ID: "frida", Title: "Frida & VPN", Group: "setup",
 			Summary: "Installs the matching frida-server and the WireGuard app with a tunnel to mitmproxy.",
 			run:     stageFrida, check: func(e *Engine) bool { return e.flag("frida") != "" && e.flag("wireguard") != "" && avdReady(e) }},
 		{ID: "app", Title: "Vendor app", Group: "device",
 			Summary: "Copies the vendor app (VTA+, eWeLink, …) from your phone or from APK files into the emulator.",
 			run:     stageApp, check: func(e *Engine) bool {
-				return avdReady(e) && e.Settings().Package != "" && e.flag("app:"+e.Settings().Package) == systemImage
+				return avdReady(e) && e.Settings().Package != "" && e.flag("app:"+e.Settings().Package) == deviceID(e)
 			}},
 		{ID: "phone", Title: "Phone", Group: "device", Optional: true,
 			Summary: "Guides you through Developer options, USB debugging and the Bluetooth HCI snoop log on your real phone, checking each step. Needed for Bluetooth captures.",
@@ -342,11 +343,21 @@ func (c *Ctx) ExecFiltered(opts RunOpts, keep func(line string) bool, name strin
 // avdReady reports whether koriot-lab exists and uses the current system image.
 func avdReady(e *Engine) bool {
 	data, err := os.ReadFile(filepath.Join(e.paths.AVDHome, avdName+".avd", "config.ini"))
-	if err != nil || !exists(avdIni(e)) {
+	if err != nil || !exists(avdIni(e)) || e.flag("avdgen") != avdGen || deviceID(e) == "" {
 		return false
 	}
 	return strings.Contains(strings.ReplaceAll(string(data), "\\", "/"), "image.sysdir.1="+imageDir)
 }
+
+// avdGen changes when an older lab could have left the device unusable, so
+// it is rebuilt once. Generation 2: lab 0.5.0-0.5.2 ran "adb disable-verity",
+// which leaves an Android 11 device in a boot loop (vbmeta digest mismatch).
+const avdGen = "2"
+
+// deviceID identifies the current koriot-lab device; flags for things
+// installed on it (root setup, vendor app) store it, so a rebuilt device
+// starts clean.
+func deviceID(e *Engine) string { return e.flag("avdid") }
 
 func stageAVD(c *Ctx) error {
 	p := c.e.paths
@@ -359,18 +370,14 @@ func stageAVD(c *Ctx) error {
 		return nil
 	}
 	if exists(avdIni(c.e)) {
-		c.Warn("replacing the old koriot-lab device: it used a system image without ARM translation, so ARM-only apps such as VTA+ could not install")
-		c.e.PowerOff()
-		for i := 0; i < 20 && c.e.VM().State != "off"; i++ {
-			c.Sleep(time.Second)
-		}
-		c.e.StopProc("emulator")
+		c.Warn("rebuilding the koriot-lab device once: earlier lab versions could leave it unable to boot (or on an image without ARM translation). Root, Frida and the vendor app are set up again afterwards.")
+		c.e.killEmulator()
 		c.Exec(RunOpts{Timeout: 2 * time.Minute}, p.AVDManager(), "delete", "avd", "-n", avdName)
 		os.RemoveAll(filepath.Join(p.AVDHome, avdName+".avd"))
 		os.Remove(avdIni(c.e))
 	}
 	// a new device starts empty: root, CA, frida-server, WireGuard and the vendor app must be redone
-	for _, k := range []string{"rooted", "frida", "wireguard"} {
+	for _, k := range []string{"rooted", "frida", "wireguard", "avdid", "avdgen"} {
 		c.e.setFlag(k, "")
 	}
 	if _, err := c.Exec(RunOpts{Stdin: strings.NewReader("no\n"), Timeout: 5 * time.Minute}, p.AVDManager(),
@@ -406,6 +413,8 @@ func stageAVD(c *Ctx) error {
 	if err := os.WriteFile(cfg, []byte(strings.Join(out, "\n")+"\n"), 0o644); err != nil {
 		return err
 	}
+	c.e.setFlag("avdid", time.Now().Format("20060102-150405"))
+	c.e.setFlag("avdgen", avdGen)
 	c.OK("virtual device %s created (%d MB RAM, 8 GB data)", avdName, c.e.Settings().RAMMB)
 	accel, _ := c.Exec(RunOpts{Timeout: time.Minute}, p.Emulator(), "-accel-check")
 	if !strings.Contains(strings.ToLower(accel), "is installed and usable") && !strings.Contains(accel, "accel:\n0") {
@@ -535,18 +544,6 @@ func (c *Ctx) bootRootedWithin(timeout time.Duration) (string, error) {
 	return serial, nil
 }
 
-// restartEmulator closes the emulator and cold-boots it again, rooted.
-// "adb reboot" is avoided: with a writable system the emulator can freeze
-// while Android restarts itself, and it then never comes back.
-func (c *Ctx) restartEmulator() (string, error) {
-	c.Info("closing the emulator (a fresh start is more reliable than an Android reboot)")
-	c.e.killEmulator()
-	if !c.e.emulatorGone() {
-		return "", errors.New("the emulator did not close: close its window, then run this stage again")
-	}
-	return c.bootRootedRetry()
-}
-
 // bootRootedRetry boots the emulator rooted; if it hangs (black screen), it is
 // closed and started once more.
 func (c *Ctx) bootRootedRetry() (string, error) {
@@ -561,49 +558,81 @@ func (c *Ctx) bootRootedRetry() (string, error) {
 }
 
 func stageRoot(c *Ctx) error {
-	p := c.e.paths
-	pemData, err := os.ReadFile(filepath.Join(p.MitmConf(), "mitmproxy-ca-cert.pem"))
-	if err != nil {
+	if _, err := os.ReadFile(filepath.Join(c.e.paths.MitmConf(), "mitmproxy-ca-cert.pem")); err != nil {
 		return errors.New("the mitmproxy CA is missing: run the “Python” stage first")
 	}
 	serial, err := c.bootRootedRetry()
 	if err != nil {
 		return err
 	}
-	out, _ := c.adb(serial, "disable-verity")
-	if strings.Contains(strings.ToLower(out), "reboot") {
-		c.Info("verity disabled; restarting the emulator once to apply it")
-		if serial, err = c.restartEmulator(); err != nil {
-			return err
-		}
-	}
-	out, err = c.adb(serial, "remount")
-	if err != nil || !strings.Contains(strings.ToLower(out), "remount succeeded") {
-		c.Warn("remount did not report success; trying to continue")
-	}
-	hash, err := subjectHashOld(pemData)
+	// The system partition is never modified: "adb disable-verity" leaves an
+	// Android 11 emulator in a boot loop. The CA is added to the trusted
+	// certificate folder in memory instead, and the lab re-adds it at every boot.
+	hash, err := c.e.injectCA(serial)
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(p.Cache, hash+".0")
-	if err := os.WriteFile(tmp, pemData, 0o644); err != nil {
-		return err
-	}
-	dst := "/system/etc/security/cacerts/" + hash + ".0"
-	if _, err := c.adb(serial, "push", tmp, dst); err != nil {
-		return fmt.Errorf("could not write the CA into /system (is the emulator started with -writable-system?): %w", err)
-	}
-	c.adb(serial, "shell", "chmod", "644", dst)
-	c.Info("restarting the emulator so Android loads the new system CA")
-	if serial, err = c.restartEmulator(); err != nil {
-		return err
-	}
-	if out, _ := c.adb(serial, "shell", "ls", dst); !strings.Contains(out, hash) {
-		return errors.New("the CA certificate is not present after reboot")
-	}
-	c.OK("mitmproxy CA installed as system certificate %s.0", hash)
-	c.e.setFlag("rooted", systemImage)
+	c.OK("mitmproxy CA trusted by Android as system certificate %s.0 (re-added automatically at every boot)", hash)
+	c.e.setFlag("rooted", deviceID(c.e))
 	return nil
+}
+
+var caMu sync.Mutex
+
+// injectCA adds the mitmproxy CA to /system/etc/security/cacerts by mounting
+// a tmpfs copy of that folder over it (Android 7 to 13). It lasts until the
+// emulator stops; apps started afterwards trust the CA.
+func (e *Engine) injectCA(serial string) (string, error) {
+	caMu.Lock() // the boot hook and a running stage may both ask
+	defer caMu.Unlock()
+	pemData, err := os.ReadFile(filepath.Join(e.paths.MitmConf(), "mitmproxy-ca-cert.pem"))
+	if err != nil {
+		return "", errors.New("the mitmproxy CA is missing: run the “Python” stage first")
+	}
+	hash, err := subjectHashOld(pemData)
+	if err != nil {
+		return "", err
+	}
+	const dir = "/system/etc/security/cacerts"
+	dst := dir + "/" + hash + ".0"
+	if out, _ := e.adbQuick(10*time.Second, serial, "shell", "ls", dst); strings.Contains(out, hash+".0") && !strings.Contains(out, "No such") {
+		return hash, nil
+	}
+	e.Log("vm", "cmd", "> adb root; mount a tmpfs copy of "+dir+" with the mitmproxy CA added")
+	e.adbQuick(10*time.Second, serial, "root")
+	time.Sleep(2 * time.Second)
+	e.adbQuick(30*time.Second, serial, "wait-for-device")
+	tmp := filepath.Join(e.paths.Cache, hash+".0")
+	if err := os.WriteFile(tmp, pemData, 0o644); err != nil {
+		return "", err
+	}
+	if out, err := e.adbQuick(30*time.Second, serial, "push", tmp, "/data/local/tmp/koriot-ca.pem"); err != nil {
+		return "", fmt.Errorf("could not copy the CA to the emulator: %v %s", err, out)
+	}
+	script := strings.Join([]string{
+		"set -e",
+		"rm -rf /data/local/tmp/koriot-cacerts",
+		"mkdir -p -m 700 /data/local/tmp/koriot-cacerts",
+		"cp " + dir + "/* /data/local/tmp/koriot-cacerts/",
+		"mount -t tmpfs tmpfs " + dir,
+		"cp /data/local/tmp/koriot-cacerts/* " + dir + "/",
+		"cp /data/local/tmp/koriot-ca.pem " + dst,
+		"chown root:root " + dir + "/*",
+		"chmod 644 " + dir + "/*",
+		"chcon u:object_r:system_file:s0 " + dir + "/*",
+		"rm -rf /data/local/tmp/koriot-cacerts",
+		"echo koriot-ca-ok",
+	}, "; ")
+	// adbd runs as root after "adb root", so the script needs no su
+	out, err := e.adbQuick(60*time.Second, serial, "shell", "sh -c '"+script+"' 2>&1")
+	if !strings.Contains(out, "koriot-ca-ok") {
+		return "", fmt.Errorf("could not add the CA to Android's trusted certificates: %v %s", err, out)
+	}
+	if out, _ := e.adbQuick(10*time.Second, serial, "shell", "ls", dst); !strings.Contains(out, hash+".0") || strings.Contains(out, "No such") {
+		return "", errors.New("the CA certificate is not in place after adding it")
+	}
+	e.Log("vm", "ok", "mitmproxy CA trusted ("+hash+".0)")
+	return hash, nil
 }
 
 // ---------- frida & wireguard ----------
@@ -754,7 +783,7 @@ func stageApp(c *Ctx) error {
 	s := c.e.Settings()
 	s.Package = pkg
 	c.e.UpdateSettings(s)
-	c.e.setFlag("app:"+pkg, systemImage)
+	c.e.setFlag("app:"+pkg, deviceID(c.e))
 	c.OK("%s installed in the emulator. Open it there and log in with your account.", pkg)
 	return nil
 }

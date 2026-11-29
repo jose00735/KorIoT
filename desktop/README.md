@@ -13,7 +13,7 @@ Everything lives in one window. The **Dock** along its bottom is the recipe, one
 | 3 | Android SDK | Researches the newest command-line tools in Google's repository index, shows you Google's SDK terms, installs adb, the emulator and the Android 11 Google APIs image (uses the new Android CLI with `--no-metrics`, or `sdkmanager` on older tools) |
 | 4 | Emulator | Creates the `koriot-lab` AVD (Android 11 Google APIs x86_64: it translates ARM, so ARM-only vendor apps install) and checks hardware acceleration |
 | 5 | Python | Downloads uv, a private Python 3.12, and mitmproxy, Frida and Bumble; creates the mitmproxy CA |
-| 6 | Boot & root | First boot with a writable system, `adb root`, verity off, mitmproxy CA as a system certificate |
+| 6 | Boot & root | First boot, `adb root`, mitmproxy CA added to the trusted system certificates in memory (re-added at every boot; /system is never modified) |
 | 7 | Frida & VPN | frida-server matching the Python Frida version; WireGuard app + a tunnel config pointing at mitmproxy |
 | 8 | Vendor app | Pulls VTA+ (or any app) from your phone over USB, or takes uploaded APKs, and installs it |
 | 9 | Phone* | Step-by-step, checked over USB: Developer options, USB debugging (with the “Allow” prompt), the Bluetooth HCI snoop log set to Enabled, Bluetooth restart |
