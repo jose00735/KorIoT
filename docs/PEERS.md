@@ -5,7 +5,8 @@ Status: **design** (nothing here is built yet). Builds on [ARCHITECTURE.md](ARCH
 ## What this is for
 
 - Family members run KorIoT on their own Android phones and see **only the devices the master shares with them**, with the actions the master allows.
-- Phones **talk to devices directly** on the device's network, like the vendor app does, and **publish what they did**. The main hub keeps the log: who, what, when, by which route, and the result.
+- **Every order goes through MQTT**, even between phones on the same Wi-Fi, and every peer reads it. A phone with direct access then talks to the device itself on the device's network; otherwise the hub carries the order out. The main hub keeps the log: who, what, when, by which route, and the result.
+- The master can **limit use over time**: a number of minutes per day or per week, per person or shared, enforced even when every hub is down.
 - Some devices live **at other places** (a relative's house, another rental). A phone or small hub there controls them locally and publishes their state; the main hub reads it.
 - The master **edits the config of devices that aren't on his network**, and the change reaches the peers that use them.
 - **Hubs have categories.** Today the PC is the main hub and the master's phone takes over when the PC is off. The role can be handed over, and later the Raspberry Pi becomes the main hub.
@@ -26,7 +27,8 @@ Not goals: replacing the vendor apps for pairing devices to Wi-Fi; a paid cloud 
 | **Master** | The owner. Holds the home's root key; the only one who can change config, people and grants. |
 | **Partner** | Any other user (role `member`, `guest` or `tenant`). Uses what they're granted. |
 | **Grant** | A signed permission: user + devices or rooms + allowed actions + optional hours + expiry + whether they may go direct. |
-| **Relay** | The MQTT broker on the internet (§7). Untrusted: it carries sealed, signed messages and never sees keys, state or commands in clear. |
+| **Bus** | MQTT: the local broker inside the active hub at home, bridged to the cloud relays. Every order and result travels on it (§8). |
+| **Relay** | A free MQTT broker on the internet (§7). Untrusted: it carries sealed, signed messages and never sees keys, state or commands in clear. |
 
 ## Picture
 
@@ -46,9 +48,12 @@ flowchart LR
     D2["Outlets, AC"]
     FP -->|"direct: LAN route"| D2
   end
-  RELAY[("Relay: free MQTT broker<br/>sealed envelopes only")]
-  FP -->|"activity record: who, what, when"| RELAY
-  PC <-->|"lease, state, log, config"| RELAY
+  LB[("Local broker<br/>inside the active hub")]
+  RELAY[("Cloud relays: free MQTT brokers<br/>sealed envelopes only")]
+  PC --- LB
+  MP <-->|"orders, state, lease (at home)"| LB
+  LB <-->|"bridge: koriot/home/#"| RELAY
+  FP <-->|"orders and results"| RELAY
   MP <-.->|"away from home"| RELAY
 ```
 
@@ -71,7 +76,7 @@ The category list and priorities live in the signed config, for example `hubs: [
 ### Active and passive
 
 - The **active hub** runs automations, keeps the activity log and energy history, renews grants, merges state from every site, and serves the UI to displays.
-- A **passive hub** (the phone while the PC is on) keeps a replica of the config, the log and recent state, and **sends its own commands through the active hub**. It doesn't run automations, so nothing fires twice.
+- A **passive hub** (the phone while the PC is on) keeps a replica of the config, the log and recent state, and **posts its orders with `exec: hub`**, so the active hub carries them out. It doesn't run automations, so nothing fires twice.
 - **Peers** (family phones) are never hubs. They act directly on devices when their grant allows (§4) and report to the active hub.
 
 ### The lease
@@ -170,6 +175,7 @@ Sessions are listed under **People › Sessions** and can be ended from the phon
   "allow": ["switch.*", "climate.set", "energy.read"],
   "hours": {"days": [0,1,2,3,4,5,6], "from": "06:00", "to": "23:30"},
   "limits": {"max_on_min": 240},
+  "quota": {"per": "day", "minutes": 180, "shared": false},
   "direct": true,
   "expires": 1796604800, "serial": 31, "sig": "<ES256 by the home root key>"
 }
@@ -188,24 +194,63 @@ What that means, plainly:
 
 With `direct: false`, the phone never gets the device key. Its commands go to the active hub (or the site's host), which checks the grant before acting. Revocation takes effect immediately, with no re-pairing. This is the right setting for tenants and guests.
 
+### Time limits (quotas)
+
+A grant can limit how long something may be on, per day or per week:
+
+```json
+"quota": {"per": "day", "minutes": 180, "shared": false, "reset": "00:00", "warn": [10, 2], "ask_more": true}
+```
+
+- `per`: `day` or `week` (weeks start Monday, at `reset` local time).
+- `shared: false`: each person has their own allowance. `shared: true`: one pool for everyone with a quota on that device (for example 6 hours of AC a day for a whole room, whoever turns it on).
+- **The ledger:** the active hub counts usage from the order and result messages on the bus (§5) and the device's real on/off state. On-time is charged to whoever turned the device on; if it was turned on at the device or from the vendor app, it's charged to "unattributed" and doesn't spend anyone's allowance. The ledger is replicated to standby hubs, so a hand-over doesn't reset anyone's count.
+- **Budget tokens:** before a phone turns on a device under quota, it needs a signed **budget** from the active hub: `{user, device, remaining_min, valid_until (5 min)}`. The phone posts the order with the budget attached. With no hub reachable there's no budget, so a quota'd device can't be turned on by that person. Use without a quota isn't affected.
+- **The device switches itself off:** whoever carries out the order (the phone, or the hub) also writes the remaining minutes into the device's **own countdown** in the same command: the Tuya countdown data point, or an eWeLink delay timer. The device turns off on time even if every hub is down or the phone's app was tampered with. If the hub sees a quota'd device turn on without a countdown, it sets one itself.
+- **Warnings and more time:** notices at 10 and 2 minutes left. With `ask_more`, the person can ask for extra time; the master approves with a fingerprint, which issues a one-off top-up for that day.
+- **Visible to everyone:** the app shows each person their remaining time ("AC: 1 h 20 min left today"), and the master sees everyone's use on the device page.
+- Quotas combine with `hours` and `limits.max_on_min`: all three must allow the action.
+
+### Revoking and ending sessions
+
+Two separate actions under **People**:
+
+- **End sessions:** signs a person out of the PC, the Pi's web page or their phone, without changing what they're allowed to do. They sign in again with their fingerprint.
+- **Revoke:** removes the person or one of their phones. It's published at once on the bus as a retained message. Every hub refuses their orders from that moment. Their phone, when online, ends its session, deletes its settings slice and any device keys, and shows "Your access was removed". If they had **direct** grants, the app lists the devices to re-pair, because a copied device key would still work until then. Without direct grants, nothing else is needed.
+
 ### Common rules
 
 - **Short lives**: grants expire after 7 days and the active hub renews them silently while they still stand, so a revoked peer that stays offline still loses access at expiry.
 - **Revocation list**: master-signed, versioned, small, retained on the relay and pushed on the LAN; every peer checks it.
 - **Role defaults**: `member` = granted devices and rooms, scenes, energy, direct; `guest` = switch only, through a hub; `tenant` = one room and its energy, through a hub.
 
-## 5. The activity log
+## 5. Orders and the activity log
 
-Every action is recorded, whichever way it happened.
+Every order is a message on the bus (§8), even when the phone and the device are on the same Wi-Fi. Every hub and every peer with access to that device reads it.
+
+**1. The order** is posted on `koriot/<home>/dev/<deviceId>/cmd`:
 
 ```json
-{"t":"act","peer":"kp-7f3k…","seq":1093,"ts":1796001234,"user":"u-ana",
+{"t":"cmd","id":"kp-7f3k…/1093","peer":"kp-7f3k…","user":"u-ana","ts":1796001234,"epoch":42,
  "device":"d-ac-cuarto-b","cap":"switch","action":"set","params":{"on":true},
- "route":"direct-lan","result":"ok","state_after":{"switch":{"on":true}},
- "epoch":42,"sig":"<ES256 by the peer key>"}
+ "exec":"self","budget":"<signed budget, when the grant has a quota>","sig":"<ES256 by the peer key>"}
 ```
 
-- **Outbox**: the peer stores each record locally until the active hub acknowledges it. It's sent at once on the LAN or through the relay. A phone that was offline delivers its whole outbox when it reconnects, with the original timestamps.
+`exec` says who carries it out:
+- `self`: the sender has a **direct** grant and is on the device's network. It posts the order, then talks to the device itself.
+- `hub`: everyone else (away from home, tenants, guests). The active hub, or the site's host, checks the grant and carries it out.
+
+**2. The result** is posted by whoever carried it out on `…/res`, with the same `id`:
+
+```json
+{"t":"res","id":"kp-7f3k…/1093","by":"kp-7f3k…","route":"direct-lan","result":"ok",
+ "state_after":{"switch":{"on":true}},"countdown_min":120,"ts":1796001235,"sig":"<ES256>"}
+```
+
+The order and its result together are the activity record: who, what, when, how, and what happened.
+
+- **Outbox**: a phone keeps its orders and results locally until the active hub confirms them. If the broker can't be reached at all, a direct phone may still act and sends its outbox later with the original timestamps. Quota'd devices are the exception, since they need a budget.
+- **Hubs never carry out `exec: self` orders**, so nothing happens twice. If a `self` order gets no result within 10 s, the hub logs it as failed. It doesn't retry it.
 - **The log**: the active hub appends records in arrival order, deduplicates by `(peer, seq)`, and chains them (each entry holds the hash of the previous one), so a removed or edited entry is detectable. Passive hubs replicate it. It's browsable by person, device and site, and exportable to CSV.
 - **Changes nobody reported**: when a hub sees a device's state change (Tuya status push, eWeLink LAN announcement) with no matching record within 10 s, it logs "changed at the device or from the vendor app". That covers the physical button, the vendor app and automations inside the device.
 - Commands sent through a hub are logged by the hub itself, with the requesting user.
@@ -234,15 +279,17 @@ The config stays one versioned document (`core/store`), now **signed by the root
 | `koriot/<home>/peer/<peerId>/hello` | yes, last-will "offline" | online, app version, category, battery | every member |
 | `koriot/<home>/dev/<deviceId>/state` | yes | full state snapshot | members granted that device |
 | `koriot/<home>/dev/<deviceId>/delta` | no | only the fields that changed | members granted that device |
-| `koriot/<home>/act/<peerId>` | no | activity records, until the hub acks | hubs |
-| `koriot/<home>/dev/<deviceId>/cmd`, `/ack` | no | commands from away, and their results | the target hub or host / the sender |
+| `koriot/<home>/dev/<deviceId>/cmd` | no | every order, from any peer, at home or away | hubs and peers granted that device |
+| `koriot/<home>/dev/<deviceId>/res` | no | the result of each order | hubs and peers granted that device |
+| `koriot/<home>/user/<userId>/budget` | yes | remaining quota time and budget tokens | that user, hubs |
+| `koriot/<home>/user/<userId>/session` | no | "end sessions" | that user's peers and screens |
 | `koriot/<home>/dev/<deviceId>/energy` | no | hourly kWh batches | hubs |
 | `koriot/<home>/cfg/<peerId>` | yes | that peer's config slice or patch | that peer |
 | `koriot/<home>/revocations` | yes | the revocation list (signed, not sealed) | everyone |
 
 Not published: history beyond the hourly energy batches (it stays on the hubs), vendor keys in clear, passwords.
 
-**Rates:** a switch, mode or online change goes out at once. Power readings go out at most every 30 s, and only if they changed by 2% or more. Energy goes out once an hour, and `hello` every 5 minutes. A typical delta is about 300 bytes, so a busy site stays well under 1 MB a day, around 30 MB a month.
+**Rates:** orders and their results, and switch, mode or online changes, go out at once. Power readings go out at most every 30 s, and only if they changed by 2% or more. Energy goes out once an hour, and `hello` every 5 minutes. A typical delta is about 300 bytes, so a busy site stays well under 1 MB a day, around 30 MB a month.
 
 ### Where it can run for free
 
@@ -256,12 +303,21 @@ Not published: history beyond the hourly energy batches (it stays on the hubs), 
 
 ## 8. Transport
 
-| Case | How |
+### The bus: always MQTT
+
+Orders, results, state, leases, budgets and config all travel as MQTT messages, and every peer always reads the topics it's allowed to. To keep that working when the home internet is down, and fast at home, there are two layers:
+
+- **Local broker:** the active hub runs an MQTT broker inside the KorIoT core (an embedded Go broker, so nothing else to install). It listens on the home network over TLS and is announced by mDNS (`_koriot-mqtt._tcp`) and named in the lease. Phones at home connect to it, so an order reaches the hub and other phones in milliseconds and works without internet.
+- **Cloud relays:** the local broker **bridges** `koriot/<home>/#` both ways to the free cloud relays (§7). Phones away from home connect to the relays. Every message is identical on both sides, and the `(peer, seq)` in each envelope stops a bridged message from being processed twice.
+- **Hand-over:** standby hubs run a broker too, idle. When a standby takes the lease, its broker becomes the local one; phones follow the lease to it and reconnect within seconds. Retained topics are already replicated through the bridge.
+- **Phones choose by place:** on the home Wi-Fi (seen by mDNS), the local broker; anywhere else, the relays in order. A phone at another site (CasaYo) uses the relays, or that site's host broker if it has one.
+
+| Link | How |
 |---|---|
-| Same Wi-Fi | mDNS `_koriot._tcp` (TXT: peer ID, home ID, category), then HTTPS/WebSocket with **mutual TLS 1.3**. Each peer presents a self-signed certificate for its own peer key; each side checks the other's key against its membership certificate. No certificate authority, no passwords. |
-| Phone ↔ device | The plugin's local route (Tuya TCP 6668, eWeLink LAN 8081, Bluetooth), with the same Go drivers as the hub compiled into the Android app. |
-| Different networks | MQTT 5 over TLS to the relays, QoS 1, one broker account per peer limited to `koriot/<home>/#`. Payloads are sealed and signed end to end anyway. |
-| Later, optional | Direct UDP between peers (hole punching), if the relay's latency ever matters. |
+| Phone ↔ broker | MQTT 5 over TLS, QoS 1. One account per peer, allowed only `koriot/<home>/#`. Payloads sealed and signed end to end, so neither broker needs to be trusted. |
+| Phone ↔ device | The plugin's local route (Tuya TCP 6668, eWeLink LAN 8081, Bluetooth), with the same Go drivers as the hub compiled into the Android app. Used for `exec: self` orders. |
+| Peer ↔ peer, same Wi-Fi | HTTPS with **mutual TLS 1.3** (self-signed certificates checked against membership), only for things that aren't messages: joining, "sign in with your phone", and a hub catching up on history after being off. |
+| Later, optional | Direct UDP between peers (hole punching), if the relays' latency ever matters. |
 
 Every message on the LAN or the relay uses one envelope:
 
@@ -287,7 +343,7 @@ The UI asks the core what the current shell can do (`GET /caps`: lab, biometrics
 ## 10. Android specifics
 
 - **Standby hub duty:** while the master's phone is standby or active, it runs a foreground service with a notification ("KorIoT: standby for the PC" / "KorIoT is running your home"), excluded from battery optimisation. As the active hub it should be on a charger. As passive it only keeps the LAN link and the relay subscription, which costs little.
-- **Family phones** keep no background connection. They connect while the app is open, deliver their outbox, and check for alerts every 15 minutes with WorkManager. KorIoT doesn't use Firebase push, so it doesn't depend on Google.
+- **Family phones** read the bus while the app is open. In the background they keep the MQTT connection only on the home Wi-Fi (to the local broker, which costs little), and away from home check every 15 minutes with WorkManager, so remaining-time warnings and alerts still arrive. KorIoT doesn't use Firebase push, so it doesn't depend on Google. Fewer always-on connections also keep the relays inside their free connection and session limits.
 - **A phone hosting a remote site** (an old phone on a charger) runs like a standby hub, but only for that site's devices, and publishes their state.
 
 ## 11. Threats and defences
@@ -300,6 +356,8 @@ The UI asks the core what the current shell can do (`GET /caps`: lab, biometrics
 | A partner phone with **direct** grants is lost | Revoke it (one fingerprint) and re-pair the listed devices; site keys rotate. |
 | A partner phone **without** direct grants is lost | Revoke it; nothing to re-pair. |
 | A partner tries actions they weren't granted | Through a hub: refused. Direct: their own app refuses, which is why direct is only for trusted family. |
+| Someone tries to get around a quota | The device's own countdown turns it off on time; the hub sets one if it's missing; without a valid budget the order is refused by hubs and by honest apps. |
+| The home internet is down | The local broker keeps orders, results and state flowing on the LAN; the bridge catches the relays up when the internet returns. |
 | An invite link is forwarded | One-time, expires in 10 minutes, and the master approves the specific phone with a fingerprint. |
 | The PC (main hub) is stolen | Its hub certificate can't add people or change config. Revoke it, and promote the phone or the Pi. |
 | The master's phone is lost | Recovery code (§3.5); the lost phone is revoked on recovery. |
@@ -311,9 +369,11 @@ The UI asks the core what the current shell can do (`GET /caps`: lab, biometrics
 | `core/identity` (new) | Peer keys, certificates, signatures, sealing (ECDH P-256 + HKDF + AES-GCM), envelopes, revocation list. Standard library only. |
 | `core/grants` (new) | Grant model and the check `Allowed(member, grants, device, action, time)`, used by the app (direct) and by hubs. |
 | `core/lease` (new) | Hub categories, priorities, lease, epoch, hand-over, catch-up. Replaces today's `leader`/`standby` flag in `core/hub`. |
-| `core/actlog` (new) | Activity records, outbox, hash-chained log, dedupe, "changed at the device" detection. |
+| `core/actlog` (new) | Orders and results as the activity record, outbox, hash-chained log, dedupe, "changed at the device" detection. |
+| `core/quota` (new) | Ledger, budget tokens, countdown writes, warnings, top-ups. |
+| `core/bus` (new) | Embedded MQTT broker for the active hub (a Go library such as mochi-mqtt, MIT licensed), mDNS announcement, the bridge to the cloud relays, broker hand-over with the lease. |
 | `core/store` | Signed config, patches, slices, sites, hub list, relay list. |
-| `core/peer` (new) | LAN discovery and mTLS links, the relay client (MQTT 5, two relays), topic routing. |
+| `core/peer` (new) | The MQTT client (local broker or relays, chosen by place), topic routing, mTLS links for joining, sign-in and catch-up. |
 | `core/api` | People: invite, approve, sessions, grants, revoke. Hubs: promote, hand over. Phone sign-in. `GET /caps`. |
 | `web/` (moved from `desktop/ui`) | The single UI; responsive layout; capability-driven sections. |
 | `core/cmd/korhub` | Serves `web/`. |
@@ -323,12 +383,13 @@ The UI asks the core what the current shell can do (`GET /caps`: lab, biometrics
 ## 13. Order of work
 
 1. **Identity and envelopes**, plus grants, with tests.
-2. **Lease and hand-over** between the PC and the phone on the LAN; the activity log and outbox.
+2. **The bus**: embedded broker on the active hub, orders and results, the activity log and outbox; **lease and hand-over** between the PC and the phone.
 3. **Android shell**: the shared web UI in a WebView, fingerprint sign-in, join by QR, greeting, direct device control with the existing drivers.
-4. **Relays**: sealed state, deltas, activity records and leases through Oracle Mosquitto and HiveMQ.
-5. **Remote config**: signed patches, slices, acks, the re-pair flow.
-6. **Pi as main hub**: the web UI served by `korhub`, "Sign in with your phone", and moving the main role to the Pi.
-7. **Recovery**, sessions list, revocation polish.
+4. **Relays**: the bridge from the local broker to Oracle Mosquitto and HiveMQ; phones away from home.
+5. **Quotas**: ledger, budgets, device countdowns, warnings, "ask for more time".
+6. **Remote config**: signed patches, slices, acks, the re-pair flow.
+7. **Pi as main hub**: the web UI served by `korhub`, "Sign in with your phone", and moving the main role to the Pi.
+8. **Recovery**, sessions list, revocation polish.
 
 ## Open questions
 
