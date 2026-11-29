@@ -68,7 +68,8 @@ async function boot() {
     document.body.classList.add("shell-" + S.snap.shell);
     if (window.KorAndroid && KorAndroid.userName) {
       const n = KorAndroid.userName();
-      if (n) setTimeout(() => { if (window.setStatus) setStatus("Hola, " + n); }, 400);
+      if (n) setTimeout(() => setStatus("Hola, " + n), 400);
+      else setTimeout(askName, 300);
     }
   }
   for (const l of S.snap.logs || []) appendLog(l, false);
@@ -831,6 +832,23 @@ function localDialog(html, bind) {
   const entry = { html, bind: (d) => bind(d, close) };
   function close() { S.dialogs = S.dialogs.filter((x) => x !== entry); renderDialog(); }
   S.dialogs.push(entry); renderDialog();
+}
+// First run on the phone: what KorIoT calls you (kept on the phone only).
+function askName() {
+  localDialog(sheet("app", "Welcome to KorIoT",
+    `<p>What should KorIoT call you? It greets you with it each time you unlock the app.</p>
+     <label class="field"><span>Your name</span><input class="input" id="nm-in" autocomplete="given-name" spellcheck="false"></label>`,
+    `<button class="btn primary" id="nm-ok">Continue</button>`),
+    (d, close) => {
+      const go = () => {
+        const v = $("#nm-in", d).value.trim();
+        if (!v) { $("#nm-in", d).focus(); return; }
+        KorAndroid.setUserName(v); close(); setStatus("Hola, " + v);
+      };
+      $("#nm-ok", d).onclick = go;
+      $("#nm-in", d).onkeydown = (e) => { if (e.key === "Enter") go(); };
+      $("#nm-in", d).focus();
+    });
 }
 function showMessage(title, msg) {
   setStatus(`${title} ${cap(msg)}`);

@@ -13,16 +13,16 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.security.SecureRandom
 
 /**
@@ -56,13 +56,24 @@ class MainActivity : AppCompatActivity() {
             text = "KorIoT"
             setBackgroundColor(0xFFECECEC.toInt())
         }
-        setContentView(FrameLayout(this).apply { addView(web); addView(cover) })
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(0xFFD6D6D6.toInt()) // the toolbar's grey behind the status bar
+            addView(web); addView(cover)
+        }
+        // Android 15 draws apps under the status and navigation bars: keep the UI clear of them
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(b.left, b.top, b.right, maxOf(b.bottom, ime.bottom))
+            WindowInsetsCompat.CONSUMED
+        }
+        setContentView(root)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
         KorService.start(this)
-        if (prefs.getString("name", null).isNullOrBlank()) askName { unlock() } else unlock()
+        unlock() // the name is asked by the web interface, in the app's own style
     }
 
     override fun onResume() {
@@ -72,19 +83,6 @@ class MainActivity : AppCompatActivity() {
             cover.visibility = android.view.View.VISIBLE
             unlock()
         }
-    }
-
-    private fun askName(then: () -> Unit) {
-        val input = EditText(this).apply { hint = "Your name" }
-        AlertDialog.Builder(this)
-            .setTitle("Welcome to KorIoT")
-            .setMessage("What should KorIoT call you?")
-            .setView(input)
-            .setCancelable(false)
-            .setPositiveButton("Continue") { _, _ ->
-                prefs.edit().putString("name", input.text.toString().trim().ifEmpty { "there" }).apply()
-                then()
-            }.show()
     }
 
     /** Fingerprint unlock: the fingerprint opens the user key, which signs a fresh challenge. */
@@ -116,7 +114,7 @@ class MainActivity : AppCompatActivity() {
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
                 .setTitle("Unlock KorIoT")
-                .setSubtitle("Hola, ${prefs.getString("name", "")}")
+                .setSubtitle(prefs.getString("name", null)?.takeIf { it.isNotBlank() }?.let { "Hola, $it" } ?: "Use your fingerprint")
                 .setNegativeButtonText("Cancel")
                 .setAllowedAuthenticators(BIOMETRIC_STRONG)
                 .build(),
@@ -125,7 +123,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun opened() {
         unlockedAt = System.currentTimeMillis()
-        Toast.makeText(this, "Hola, ${prefs.getString("name", "")}", Toast.LENGTH_SHORT).show()
+        prefs.getString("name", null)?.takeIf { it.isNotBlank() }?.let { Toast.makeText(this, "Hola, $it", Toast.LENGTH_SHORT).show() }
         cover.text = "Starting your home…"
         waitForCore(0)
     }
@@ -154,6 +152,7 @@ class MainActivity : AppCompatActivity() {
     /** What the shared web UI can ask the phone for (window.KorAndroid). */
     inner class Bridge {
         @JavascriptInterface fun userName(): String = prefs.getString("name", "") ?: ""
+        @JavascriptInterface fun setUserName(n: String) { prefs.edit().putString("name", n.trim().take(40)).apply() }
         @JavascriptInterface fun peerId(): String = Identity.peerId()
         @JavascriptInterface fun peerKey(): String = Identity.b64(Identity.peerPublic())
         @JavascriptInterface fun userKey(): String = Identity.userPublic()?.let { Identity.b64(it) } ?: ""

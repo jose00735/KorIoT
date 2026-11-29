@@ -55,6 +55,7 @@ const Home = (() => {
 
   async function loadHubs() {
     try { H.hubs = await dapi("/hubs"); } catch { /* keep the last list */ }
+    try { H.share = await dapi("/hubs/share"); } catch { /* older build */ }
     if (S.section === "home") { tree(); toolbar(); if (H.tab === "hubs") renderHubs(); }
   }
 
@@ -883,20 +884,29 @@ const Home = (() => {
   function renderHubs() {
     const el = $("#page-h-hubs");
     const hb = H.hubs;
-    let h = `<div class="h-head">${mavIcon("hub", 64)}<div><h1>Hubs</h1><p>One hub controls the devices and runs the automations. This PC can be the hub, or a Raspberry Pi left on at home; this PC then keeps a copy of the home so it can take over.</p></div></div>`;
+    let h = `<div class="h-head">${mavIcon("hub", 64)}<div><h1>Hubs</h1><p>${document.body.classList.contains("shell-phone") ? "One hub controls the devices and runs the automations. Pair this phone with your PC: it works through the PC while it's on, keeps a copy of the home, and runs it by itself when the PC is off." : "One hub controls the devices and runs the automations. This PC can be the hub, or a Raspberry Pi left on at home; this PC then keeps a copy of the home so it can take over."}</p></div></div>`;
     if (!hb) { el.innerHTML = h + `<p class="muted">Loading…</p>`; return; }
     h += `<table class="list hubs"><thead><tr><th style="width:44px"></th><th>Hub</th><th>Status</th><th style="width:90px">Devices</th><th style="width:300px"></th></tr></thead><tbody>
       ${hb.hubs.map((x) => `<tr><td>${mavIcon(x.local ? "host" : "board", 32)}</td>
-        <td><b>${esc(x.name)}</b><br><span class="muted">${x.local ? "this computer" : esc(x.addr)}${x.info ? ` · KorIoT ${esc(x.info.version)} · ${esc(x.info.platform)}` : ""}</span></td>
-        <td>${x.active ? `<span class="val s-done">${icon("check", "status-ic")}Controls the home</span>` : x.online ? `<span class="val">Standby</span>` : `<span class="val s-failed">${icon("x", "status-ic")}Not answering</span>`}${!x.online && x.error ? `<br><span class="muted small">${esc(cap(x.error))}</span>` : ""}</td>
+        <td><b>${esc(x.name)}</b><br><span class="muted">${x.local ? (document.body.classList.contains("shell-phone") ? "this phone" : "this computer") : esc(x.addr)}${x.info ? ` · KorIoT ${esc(x.info.version)} · ${esc(x.info.platform)}` : ""}</span></td>
+        <td>${x.standing_in ? `<span class="val s-waiting">${icon("alert", "status-ic")}Running the home while the main hub is away</span>` : x.active ? `<span class="val s-done">${icon("check", "status-ic")}Controls the home</span>` : x.online ? `<span class="val">Standby</span>` : `<span class="val s-failed">${icon("x", "status-ic")}Not answering</span>`}${!x.online && x.error ? `<br><span class="muted small">${esc(cap(x.error))}</span>` : ""}</td>
         <td>${x.online ? x.devices : "—"}</td>
         <td class="row-btns">${x.active ? "" : `<button class="btn" data-activate="${esc(x.id)}" ${x.online ? "" : "disabled"}>Make Active</button>`}
           ${!x.local ? `<button class="btn" data-push="${esc(x.id)}" ${x.online ? "" : "disabled"} title="Replace its home with this PC's copy">Send This PC's Home</button>` : ""}
           ${!x.local && !x.active ? `<button class="btn" data-forget="${esc(x.id)}">Forget</button>` : ""}</td></tr>`).join("")}
       </tbody></table>`;
+    const phone = document.body.classList.contains("shell-phone");
+    if (!phone) {
+      const sh = H.share || {};
+      h += `<div class="group-title">Let phones use this PC's hub</div>
+        <p class="muted">Phones with KorIoT pair with this hub and work through it while this PC is on. Each phone keeps a copy of the home and takes over by itself when this PC is off, then hands the home back when it returns.</p>
+        ${sh.on ? `<div class="pair-row"><input class="input" id="share-link" readonly value="${esc(sh.link)}" aria-label="Pairing link for phones"><button class="btn" id="share-copy">Copy Link</button><button class="btn" id="share-off">Stop</button></div>
+          <p class="muted small">Send the link to the phone (WhatsApp to yourself works), then in KorIoT on the phone open Hubs and paste it under “Pair with your PC”. Anyone with this link can control the home: share it only with your own phones.</p>`
+          : `<button class="btn primary" id="share-on">Let Phones Connect</button>`}`;
+    }
     // Raspberry Pi setup
     const pi = hb.pi || {};
-    h += `<div class="group-title">Set up a Raspberry Pi as the hub</div>
+    if (!phone) h += `<div class="group-title">Set up a Raspberry Pi as the hub</div>
       <div class="pi-box">${mavIcon("board", 56)}<div class="pi-main">
         <p>A Raspberry Pi Zero 2 W left plugged in at home keeps automations and energy history running when this PC is off. This PC prepares it over your Wi-Fi: no screen or keyboard on the Pi.</p>
         ${pi.bundled ? "" : `<div class="notice">${icon("alert", "status-ic")}<div>This build of KorIoT doesn't include the Pi's hub program (it's added to release builds). Install a release of KorIoT to set up a Pi.</div></div>`}
@@ -907,9 +917,11 @@ const Home = (() => {
         <ol class="pi-steps" id="pi-steps"></ol>
         <div class="pi-btns"><button class="btn primary" id="pi-run" ${pi.bundled ? "" : "disabled"}>Set Up Raspberry Pi</button><button class="btn" data-act="terminal">Show Output</button></div>
       </div></div>`;
-    h += `<div class="group-title">Pair with a hub set up by hand</div>
-      <p class="muted">On the other machine run <code>korhub pair</code> and paste the link it prints (it starts with <code>koriot://pair?</code>).</p>
-      <div class="pair-row"><input class="input" id="pair-link" placeholder="koriot://pair?hub=…" spellcheck="false" aria-label="Pairing link"><button class="btn" id="pair-go">Pair</button></div>`;
+    h += phone ? `<div class="group-title">Pair with your PC</div>
+      <p class="muted">On the PC open Hubs › <b>Let Phones Connect</b>, send yourself the link and paste it here. This phone then works through the PC, and runs the home by itself whenever the PC is off.</p>`
+      : `<div class="group-title">Pair with a hub set up by hand</div>
+      <p class="muted">On the other machine run <code>korhub pair</code> and paste the link it prints (it starts with <code>koriot://pair?</code>).</p>`;
+    h += `<div class="pair-row"><input class="input" id="pair-link" placeholder="koriot://pair?hub=…" spellcheck="false" aria-label="Pairing link"><button class="btn" id="pair-go">Pair</button></div>`;
     // remote access (Settings › Remote access)
     const rem = (H.st && H.st.remote) || { mode: "own", cloud_fallback: false };
     h += `<div class="group-title">Remote access</div>
@@ -920,7 +932,7 @@ const Home = (() => {
       </div>
       <p class="muted">At home the hub always talks to devices directly. Vendor cloud routes arrive with the first plugins captured from vendor apps; until then every device uses its home Wi-Fi route.</p>`;
     el.innerHTML = h;
-    renderPiSteps();
+    if (!phone) renderPiSteps();
     $$("[data-activate]", el).forEach((b) => (b.onclick = () => act(async () => { await dapi("/hubs/activate", { id: b.dataset.activate }); await loadHubs(); reconnectAfterSwitch(); }, "The hub could not be switched.")));
     $$("[data-push]", el).forEach((b) => (b.onclick = () => {
       if (!confirmInline(b, "Replace Its Home")) return;
@@ -928,12 +940,17 @@ const Home = (() => {
     }));
     $$("[data-forget]", el).forEach((b) => (b.onclick = () => { if (!confirmInline(b, "Forget for Good")) return; act(async () => { await dapi("/hubs/forget", { id: b.dataset.forget }); loadHubs(); }); }));
     const savePi = () => dapi("/pi", { host: $("#pi-host", el).value, user: $("#pi-user", el).value });
-    $("#pi-host", el).onchange = () => act(savePi); $("#pi-user", el).onchange = () => act(savePi);
-    $("#pi-run", el).onclick = () => act(async () => {
+    if (!phone) $("#pi-host", el).onchange = () => act(savePi);
+    if (!phone) $("#pi-user", el).onchange = () => act(savePi);
+    if (!phone) $("#pi-run", el).onclick = () => act(async () => {
       if (!$("#pi-host", el).value.trim() || !$("#pi-user", el).value.trim()) throw new Error("enter the Pi's name (or IP address) and its user first");
       await savePi();
       await api("/api/run", { stages: PI_STAGES });
     }, "The Raspberry Pi setup could not start.");
+    const shOn = $("#share-on", el), shOff = $("#share-off", el), shCopy = $("#share-copy", el);
+    if (shOn) shOn.onclick = () => act(async () => { H.share = await dapi("/hubs/share", { on: true }); renderHubs(); }, "This hub could not be offered on the network.");
+    if (shOff) shOff.onclick = () => act(async () => { H.share = await dapi("/hubs/share", { on: false }); renderHubs(); });
+    if (shCopy) shCopy.onclick = () => { const i = $("#share-link", el); i.select(); navigator.clipboard ? navigator.clipboard.writeText(i.value) : document.execCommand("copy"); setStatus("Pairing link copied"); };
     $("#pair-go", el).onclick = () => act(async () => { await dapi("/hubs/pair", { link: $("#pair-link", el).value }); $("#pair-link", el).value = ""; await loadHubs(); }, "The hub could not be paired.");
     $$('input[name="ra"]', el).forEach((r) => (r.onchange = () => saveRemote(el)));
     $("#ra-fb", el).onchange = () => saveRemote(el);

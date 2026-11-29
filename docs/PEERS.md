@@ -1,6 +1,6 @@
 # Peers: hubs, family phones, shared devices and passwordless sign-in
 
-Status: **being built**. Done in 0.11.0: `core/identity` (keys, certificates, envelopes, sealing), `core/grants` (grants, quotas, ledger, budgets), `core/lease` (the leadership rule), `core/actlog` (orders, results, hash-chained log, outbox) and the Android app 0.1 (fingerprint unlock, Keystore keys, the core running on the phone; see [android/README.md](../android/README.md)). Next: the bus, then join by QR and grants in the UI. Builds on [ARCHITECTURE.md](ARCHITECTURE.md): the core, the plugins, `_koriot._tcp` pairing and the MQTT topic scheme.
+Status: **being built**. Done in 0.11.0: `core/identity` (keys, certificates, envelopes, sealing), `core/grants` (grants, quotas, ledger, budgets), `core/lease` (the leadership rule), `core/actlog` (orders, results, hash-chained log, outbox) and the Android app 0.1 (fingerprint unlock, Keystore keys, the core running on the phone; see [android/README.md](../android/README.md)). 0.12.0 adds the PC offering its hub to phones (Hubs › Let Phones Connect) and automatic stand-in: a paired phone works through the PC, takes over after 90 s without it, and hands back once the PC has answered for 2 minutes (`homeapp/share.go`, using `core/lease`). Next: the bus, then join by QR and grants in the UI. Builds on [ARCHITECTURE.md](ARCHITECTURE.md): the core, the plugins, `_koriot._tcp` pairing and the MQTT topic scheme.
 
 ## What this is for
 

@@ -410,3 +410,5 @@ body.shell-phone .titlerow, body.shell-phone #vm-pill-text, body.shell-phone #vm
   body.shell-phone .toolbar { flex-wrap: wrap; gap: 4px; }
   body.shell-phone .tabbar { overflow-x: auto; }
 }
+body.shell-phone .term-hint { display: none; }
+body.shell-phone .sheet { max-width: calc(100vw - 24px); }

@@ -31,6 +31,22 @@ func (m *Manager) DeskHandler() http.Handler {
 		}
 		writeJSON(w, map[string]string{"id": rem.ID, "name": rem.Name})
 	})
+	mux.HandleFunc("GET /hubs/share", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, m.ShareState())
+	})
+	mux.HandleFunc("POST /hubs/share", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ On bool }
+		if err := decode(r, &b); err != nil {
+			fail(w, err)
+			return
+		}
+		v, err := m.Share(b.On)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, v)
+	})
 	mux.HandleFunc("POST /hubs/activate", func(w http.ResponseWriter, r *http.Request) {
 		var b struct{ ID string }
 		if err := decode(r, &b); err != nil {

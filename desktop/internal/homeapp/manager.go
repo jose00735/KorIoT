@@ -47,6 +47,9 @@ type deskState struct {
 	PiArch  string            `json:"pi_arch,omitempty"`
 	PiDone  map[string]string `json:"pi_done,omitempty"`        // deploy step -> detail
 	Mirror  int64             `json:"mirror_version,omitempty"` // remote config version last mirrored
+	// this hub offered on the home network (the PC as main hub for the phones)
+	ShareOn    bool   `json:"share_on,omitempty"`
+	ShareToken string `json:"share_token,omitempty"`
 }
 
 // Manager owns the local hub and the list of remote hubs.
@@ -60,11 +63,16 @@ type Manager struct {
 	st    deskState
 	stop  chan struct{}
 	alive map[string]time.Time // remote id -> last successful contact
+
+	shareSrv *http.Server // this hub on the home network
+	standIn  bool         // leading while the main hub is away
+	upSince  time.Time    // main hub answering continuously since
+	started  time.Time
 }
 
 // New starts the local hub with data in dir.
 func New(dir string, eng *labapp.Engine) (*Manager, error) {
-	m := &Manager{dir: dir, eng: eng, stop: make(chan struct{}), alive: map[string]time.Time{}}
+	m := &Manager{dir: dir, eng: eng, stop: make(chan struct{}), alive: map[string]time.Time{}, started: time.Now()}
 	m.load()
 	if m.st.LocalID == "" {
 		h, _ := os.Hostname()
@@ -104,6 +112,12 @@ func New(dir string, eng *labapp.Engine) (*Manager, error) {
 	m.Local = h
 	m.local = (&api.Server{H: h}).Handler()
 	go m.watch()
+	go m.failover()
+	if m.st.ShareOn {
+		if _, err := m.Share(true); err != nil {
+			m.log("warn", err.Error())
+		}
+	}
 	return m, nil
 }
 
@@ -138,6 +152,11 @@ func (m *Manager) save() {
 // Stop closes the local hub.
 func (m *Manager) Stop() {
 	close(m.stop)
+	m.mu.Lock()
+	if m.shareSrv != nil {
+		m.shareSrv.Close()
+	}
+	m.mu.Unlock()
 	m.Local.Stop()
 }
 
@@ -156,7 +175,7 @@ func (m *Manager) active() (Remote, bool) {
 func (m *Manager) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rem, ok := m.active()
-		if !ok {
+		if !ok || m.StandingIn() {
 			m.local.ServeHTTP(w, r)
 			return
 		}
@@ -271,6 +290,8 @@ type HubView struct {
 	Host    string    `json:"host,omitempty"`
 	Devices int       `json:"devices"`
 	Version int64     `json:"config_version"`
+	// the main hub is away and this device runs the home meanwhile
+	StandingIn bool `json:"standing_in,omitempty"`
 }
 
 // Hubs lists this PC and the paired hubs, checking each remote.
@@ -281,7 +302,7 @@ func (m *Manager) Hubs(ctx context.Context) []HubView {
 	m.mu.Unlock()
 	li := m.Local.Info()
 	cfg := m.Local.Config()
-	out := []HubView{{ID: "local", Name: localName(), Local: true, Active: active == "local", Online: true, Info: &li, Devices: len(cfg.Devices), Version: cfg.Version}}
+	out := []HubView{{ID: "local", Name: localName(), Local: true, Active: active == "local", Online: true, Info: &li, Devices: len(cfg.Devices), Version: cfg.Version, StandingIn: m.StandingIn()}}
 	var wg sync.WaitGroup
 	views := make([]HubView, len(remotes))
 	for i, r := range remotes {
@@ -403,6 +424,7 @@ func (m *Manager) Activate(id string) error {
 	}
 	m.st.Active = id
 	m.st.Mirror = 0
+	m.standIn = false
 	m.save()
 	m.mu.Unlock()
 	if id == "local" {
