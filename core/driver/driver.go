@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/jose00735/koriot/core/netlog"
 	"github.com/jose00735/koriot/core/plugin"
@@ -42,6 +43,16 @@ type Callbacks struct {
 	// instruction and the bytes on the wire (the hub's console).
 	Trace  func(t netlog.Trace)
 	Packet func(p netlog.Packet)
+	// Hourly, when set, receives energy history the device keeps itself
+	// (a POWR3 keeps about six months of hourly kWh).
+	Hourly func(h HourlyEnergy)
+}
+
+// HourlyEnergy is kWh per hour, newest first: KWh[i] is the hour that
+// starts at Newest minus i hours (KWh[0] is the hour in progress).
+type HourlyEnergy struct {
+	Newest time.Time
+	KWh    []float64
 }
 
 // T sends a trace if anyone listens.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,7 +13,9 @@ import (
 	"sync"
 	"time"
 
+	ck "github.com/jose00735/koriot/core/cloud/ewelink"
 	"github.com/jose00735/koriot/core/cloud/tuya"
+	ewd "github.com/jose00735/koriot/core/driver/ewelink"
 	"github.com/jose00735/koriot/core/netlog"
 )
 
@@ -21,6 +24,7 @@ import (
 // the Lab) and the session stay on this PC.
 type vendorDef struct {
 	ID, Name, Package string
+	Kind              string // "" = Tuya OEM app, "ewelink"
 	Base              tuya.Profile
 }
 
@@ -29,6 +33,8 @@ var vendorDefs = []vendorDef{
 		Base: tuya.Profile{Vendor: "VTA+", Package: "com.smart.vta", Host: "a1-us.iotbing.com", AppVersion: "1.2.4", SDKVersion: "7.9.0"}},
 	{ID: "ozom", Name: "OZOM", Package: "com.sodimac.ozomv2",
 		Base: tuya.Profile{Vendor: "OZOM", Package: "com.sodimac.ozomv2", Host: "a1-us.ozomsmarthome.com", AppVersion: "1.1.4", SDKVersion: "7.11.0"}},
+	// eWeLink's keys are built in (read from the app with the Lab, 5.30.0)
+	{ID: "ewelink", Name: "eWeLink", Package: "com.coolkit", Kind: "ewelink"},
 }
 
 func vendorByID(id string) (vendorDef, bool) {
@@ -47,6 +53,7 @@ type vendorState struct {
 	Email    string        `json:"email,omitempty"`
 	Country  string        `json:"country,omitempty"`
 	Session  *tuya.Session `json:"session,omitempty"`
+	EWeLink  *ck.Session   `json:"ewelink,omitempty"`
 	SignedIn time.Time     `json:"signed_in,omitempty"`
 }
 
@@ -60,6 +67,8 @@ type VendorView struct {
 	Email    string `json:"email,omitempty"`
 	Country  string `json:"country,omitempty"`
 	SignedIn bool   `json:"signed_in"`
+	Kind     string `json:"kind,omitempty"`
+	Account  string `json:"account_hint,omitempty"` // what to type: email (or +phone)
 }
 
 type vendorCache struct {
@@ -68,6 +77,9 @@ type vendorCache struct {
 }
 
 var vcache = vendorCache{devs: map[string][]FoundDevice{}}
+
+// ewelinkBase points the eWeLink client elsewhere (tests).
+var ewelinkBase func(region string) string
 
 func (m *Manager) vendorPath(id string) string { return filepath.Join(m.dir, "vendors", id+".json") }
 
@@ -135,6 +147,11 @@ func (m *Manager) Vendors() []VendorView {
 	var out []VendorView
 	for _, v := range vendorDefs {
 		s := m.loadVendor(v.ID)
+		if v.Kind == "ewelink" {
+			out = append(out, VendorView{ID: v.ID, Name: v.Name, Package: v.Package, Ready: true, Kind: v.Kind,
+				Email: s.Email, Country: s.Country, SignedIn: s.EWeLink != nil, Account: "email, or phone number starting with +"})
+			continue
+		}
 		if s.Profile == nil && m.importKeys(v, &s) == nil {
 			m.saveVendor(v.ID, s)
 			m.log("ok", v.Name+": app keys found and checked")
@@ -198,6 +215,20 @@ func (m *Manager) VendorSignIn(ctx context.Context, id, email, password, country
 		return nil, errors.New("enter your country calling code (57 for Colombia)")
 	}
 	s := m.loadVendor(id)
+	if v.Kind == "ewelink" {
+		c := &ck.Client{Trace: m.trace, Base: ewelinkBase}
+		sess, err := c.Login(ctx, email, password, "+"+country)
+		if err != nil {
+			m.log("warn", v.Name+" sign-in: "+err.Error())
+			return nil, err
+		}
+		s.Email, s.Country, s.EWeLink, s.SignedIn = email, country, &sess, time.Now()
+		if err := m.saveVendor(id, s); err != nil {
+			return nil, err
+		}
+		m.log("ok", "signed in to eWeLink as "+email+" (region "+sess.Region+")")
+		return m.ewelinkList(ctx, v, c, true)
+	}
 	c, err := m.vendorClient(v, s)
 	if err != nil {
 		return nil, err
@@ -229,6 +260,20 @@ func (m *Manager) VendorDevices(ctx context.Context, id string) ([]FoundDevice, 
 		return nil, errors.New("unknown vendor")
 	}
 	s := m.loadVendor(id)
+	if v.Kind == "ewelink" {
+		if s.EWeLink == nil {
+			return nil, errors.New("sign in to eWeLink first")
+		}
+		c := &ck.Client{S: *s.EWeLink, Trace: m.trace, Base: ewelinkBase}
+		c.OnAuth = func(ns ck.Session) { s.EWeLink = &ns; m.saveVendor(id, s) }
+		devs, err := m.ewelinkList(ctx, v, c, false)
+		if ck.Expired(err) {
+			s.EWeLink = nil
+			m.saveVendor(id, s)
+			return nil, errors.New("the eWeLink session expired: sign in again")
+		}
+		return devs, err
+	}
 	if s.Session == nil {
 		return nil, errors.New("sign in to " + v.Name + " first")
 	}
@@ -252,7 +297,12 @@ func (m *Manager) VendorSignOut(id string) error {
 		return errors.New("unknown vendor")
 	}
 	s := m.loadVendor(id)
-	s.Session = nil
+	if s.EWeLink != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		(&ck.Client{S: *s.EWeLink, Trace: m.trace, Base: ewelinkBase}).Logout(ctx)
+		cancel()
+	}
+	s.Session, s.EWeLink = nil, nil
 	vcache.mu.Lock()
 	delete(vcache.devs, id)
 	vcache.mu.Unlock()
@@ -282,6 +332,46 @@ func (m *Manager) vendorList(ctx context.Context, v vendorDef, c *tuya.Client) (
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
 	m.markFound(out)
+	vcache.mu.Lock()
+	vcache.devs[v.ID] = out
+	vcache.mu.Unlock()
+	return out, nil
+}
+
+// ewelinkList lists the eWeLink account's devices. Each device's key carries
+// the devicekey (LAN) and the session (cloud). After a new sign-in, devices
+// already in the home get the new session right away: eWeLink allows one
+// session per app, so the old one stops working.
+func (m *Manager) ewelinkList(ctx context.Context, v vendorDef, c *ck.Client, refreshHome bool) ([]FoundDevice, error) {
+	devs, err := c.Devices(ctx)
+	if err != nil {
+		m.log("warn", "eWeLink device list: "+err.Error())
+		return nil, err
+	}
+	sess := c.S
+	var out []FoundDevice
+	for _, d := range devs {
+		on := d.Online
+		k := ewd.Key{DeviceKey: d.DeviceKey, Session: &sess}
+		if d.APIKey != sess.APIKey {
+			k.Owner = d.APIKey
+		}
+		out = append(out, FoundDevice{Vendor: "ewelink", Name: d.Name, RemoteID: d.ID, ProductID: d.Model,
+			Category: fmt.Sprint(d.UIID), KeyLen: len(d.DeviceKey), Home: d.Home, Online: &on, key: k.String()})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	m.markFound(out)
+	if refreshHome {
+		for i := range out {
+			if out[i].InHome != "" && out[i].KeyChanged {
+				body, _ := json.Marshal(map[string]string{"key": out[i].key})
+				if m.homeCall("PATCH", "/devices/"+out[i].InHome, body, nil) == nil {
+					out[i].KeyChanged = false
+					m.log("ok", out[i].Name+": eWeLink session updated in the home")
+				}
+			}
+		}
+	}
 	vcache.mu.Lock()
 	vcache.devs[v.ID] = out
 	vcache.mu.Unlock()

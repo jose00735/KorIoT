@@ -228,3 +228,13 @@ Energy samples are stored per device (1-minute resolution, 30 days, then hourly 
 ## Skins
 
 A skin is `skins/<id>/skin.json` (schema in `schemas/skin.schema.json`): colour, type, radius, shadow and gradient tokens plus a few component tokens (toolbar, sidebar, shelf). The desktop maps tokens to CSS custom properties; Android maps the same file to a Compose theme. Launch skins: `mavericks` and `mavericks-graphite`.
+
+## eWeLink (Sonoff) devices
+
+`core/cloud/ewelink` signs in like the eWeLink Android app 5.30.0: every call carries `x-ck-appid` and an 8-character `x-ck-nonce`; before sign-in the Authorization header is `Sign base64(HMAC-SHA256(appSecret, body))` (GET: the query pairs sorted), after it `Bearer <at>`. The sign-in body is `{"encryptedData": base64(AES-128-CBC(json))}` with key `SHA-256(appSecret)[:16]` and IV `"00000000"+nonce`. Devices come from `POST /v2/homepage` (each with its `devicekey`); commands and live readings use the websocket from `/dispatch/app` (`userOnline`, then `update` messages).
+
+`core/driver/ewelink` (`ewelink-lan`) uses the LAN and the cloud at once: mDNS `_ewelink._tcp` announcements carry the state AES-encrypted with `MD5(devicekey)`, commands are `POST http://<ip>:8081/zeroconf/<cmd>`; without the LAN it falls back to the account's websocket. The device key in the hub config is JSON `{"devicekey", "owner", "session"}` so the hub has both routes. Live watts/volts/amps flow for 60 s after `{"uiActive": 60}` (sent every `live_every` seconds, 300 by default, and whenever someone opens the device). `{"getHoursKwh": {"start", "end"}}` returns the meter's own hourly kWh (POWR3: 4536 hours), stored by the hub in `history/<device>/hours.txt`.
+
+## Energy insights
+
+`GET /energy/{id}/insights` (`core/energy`) works on hourly kWh (the device's own memory when it has one, else the hub's minute readings): totals and cost, month-end estimate and 30-day forecast (the usual hour-of-week pattern of the last 6 weeks, scaled by how the last 7 days compare; the likely range comes from how far real days strayed from it), next 24 hours, the weekly heatmap, always-on load, trend, unusual days and hours, supply voltage (time below -10%, volts lost per amp drawn, power factor) and recurring on/off steps (probably appliances).

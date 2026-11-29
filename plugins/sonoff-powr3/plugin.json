@@ -1,0 +1,24 @@
+{
+  "schema": "koriot.plugin/v1",
+  "id": "sonoff-powr3",
+  "name": "Sonoff POWR3 power meter switch",
+  "version": "0.1.0",
+  "vendors": ["eWeLink", "SONOFF"],
+  "driver": "ewelink-lan",
+  "routes": { "local": "ewelink-lan" },
+  "kind": "meter",
+  "match": { "ewelink_uiid": [190], "models": ["SN-ESP32D0-POWR3-01", "POWR320D", "POWR316", "POWR316D", "POWR3"] },
+  "options": { "outlet": "0", "live_every": "300" },
+  "capabilities": [
+    { "type": "switch",         "bind": { "key": "switch", "kind": "bool", "map": { "true": "on", "false": "off" } } },
+    { "type": "power_meter",    "fields": {
+        "watts":     { "key": "power",    "kind": "int", "scale": 0.01, "unit": "W" },
+        "volts":     { "key": "voltage",  "kind": "int", "scale": 0.01, "unit": "V" },
+        "amps":      { "key": "current",  "kind": "int", "scale": 0.01, "unit": "A" },
+        "today_kwh": { "key": "dayKwh",   "kind": "int", "scale": 0.01, "unit": "kWh" },
+        "month_kwh": { "key": "monthKwh", "kind": "int", "scale": 0.01, "unit": "kWh" } } },
+    { "type": "power_on_state", "bind": { "key": "startup", "kind": "enum", "map": { "off": "off", "on": "on", "last": "stay" } } }
+  ],
+  "provenance": { "capture": "2026-11-29-ewelink-account-3 (eWeLink 5.30.0, Frida)", "confidence": "captured" },
+  "notes": "POWR320D (model SN-ESP32D0-POWR3-01, uiid 190, firmware 1.2.0). Captured: on/off = {\"switches\":[{\"switch\":\"on|off\",\"outlet\":0}],\"operSide\":1}; live readings after {\"uiActive\":60}: power, voltage, current in hundredths (104817 = 1048.17 W, 10079 = 100.79 V, 1250 = 12.50 A), dayKwh/monthKwh in hundredths of kWh; history {\"getHoursKwh\":{\"start\":0,\"end\":743}} answers hoursKwhData, 3 chars per hour newest first (hex kWh + 2 decimal digits), 4536 hours kept. Power-on state is configure[0].startup (off/on/stay). Schedules are params.timers (type once/repeat, coolkit_timer_type delay = countdown in minutes); the relay is normally closed and has overload limits in overload_00 (maxAP 254000 = 2540 W, maxC 2100 = 21 A)."
+}

@@ -164,3 +164,25 @@ code { font: 11px var(--mono); background: #eef0f3; padding: 0 3px; border-radiu
 .hform .steps-list .val { margin-left: 6px; font-size: 11px; }
 #vs-btns .btn { margin-left: 8px; }
 .hform table.list td:first-child { min-width: 130px; }
+
+/* energy insights */
+.sub-title { margin: 18px 0 6px; font-size: 12px; font-weight: bold; color: var(--ink-2, #444); }
+.sub-title .muted, .group-title .muted { font-weight: normal; }
+.group-title .btn.small { margin-left: 8px; padding: 1px 8px; font-size: 11px; vertical-align: 1px; }
+.card.hl { border-color: #8db4ea; background: linear-gradient(#ffffff, #e8f1fc); }
+.card.warn { border-color: #e0b35a; background: linear-gradient(#fffdf6, #fbf0d6); }
+.chart.bars .bar { fill: #2f7fe0; }
+.chart.bars .bar-hot { fill: #d9822b; }
+.chart.bars .bar-f { fill: #2f7fe0; fill-opacity: .28; }
+.chart.bars .whisk { stroke: #2f7fe0; stroke-opacity: .6; stroke-width: 1.5; }
+.chart.bars .hit { fill: transparent; }
+.chart.bars .hit:hover { fill: rgba(47,127,224,.06); }
+.heat { display: grid; gap: 2px; padding: 4px 6px 8px; font-size: 10px; color: var(--ink-3); }
+.heat-row { display: grid; grid-template-columns: 34px repeat(24, 1fr); gap: 2px; align-items: center; }
+.heat-row i { display: block; height: 18px; border-radius: 3px; }
+.heat-row i:hover { outline: 2px solid #1d1d1d; outline-offset: -1px; }
+.heat-hd span { text-align: left; }
+.heat-legend { display: flex; gap: 6px; align-items: center; margin: 6px 0 0 36px; }
+.heat-legend .ramp { width: 120px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgb(234,242,253), rgb(31,95,191)); }
+table.kv td:first-child { width: 190px; color: var(--ink-3); }
+p.note { margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: #fbf0d6; border: 1px solid #e0b35a; font-size: 12px; }

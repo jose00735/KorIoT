@@ -20,17 +20,19 @@ import (
 	"github.com/jose00735/koriot/core/automation"
 	"github.com/jose00735/koriot/core/driver"
 	"github.com/jose00735/koriot/core/driver/tuya"
+	"github.com/jose00735/koriot/core/energy"
 	"github.com/jose00735/koriot/core/history"
 	"github.com/jose00735/koriot/core/model"
 	"github.com/jose00735/koriot/core/netlog"
 	"github.com/jose00735/koriot/core/plugin"
 	"github.com/jose00735/koriot/core/store"
 
-	_ "github.com/jose00735/koriot/core/driver/sim" // drivers register themselves
+	_ "github.com/jose00735/koriot/core/driver/ewelink" // drivers register themselves
+	_ "github.com/jose00735/koriot/core/driver/sim"
 )
 
 // Version of the core.
-const Version = "0.9.1"
+const Version = "0.10.0"
 
 // Options configure a hub.
 type Options struct {
@@ -360,6 +362,11 @@ func (h *Hub) open(dc store.DeviceConfig) {
 			p.Device = id
 			h.net.AddPacket(p)
 		},
+		Hourly: func(he driver.HourlyEnergy) {
+			if err := h.hist.SetHours(id, he.Newest, he.KWh); err != nil {
+				h.opts.Logf("%s: energy history: %v", dc.Name, err)
+			}
+		},
 	})
 	if err != nil {
 		h.setErr(dc.ID, err.Error())
@@ -593,6 +600,44 @@ func (h *Hub) Energy(id string, span time.Duration, buckets int) Energy {
 	}
 	s := history.Summarize(pts, from, to, buckets)
 	return Energy{Summary: s, Cost: float64(int64(s.KWh*cfg.Home.Tariff*100+0.5)) / 100, Currency: cfg.Home.Currency}
+}
+
+// Insights analyses a device's energy (or "all" for the whole home): the
+// device's own hourly memory when it has one, else what the hub recorded.
+func (h *Hub) Insights(id string) energy.Insights {
+	now := time.Now()
+	cfg := h.store.Get()
+	hoursOf := func(dev string) (map[int64]float64, string) {
+		if h.hist.HasHours(dev) {
+			hrs := h.hist.Hours(dev, now.Add(-400*24*time.Hour), now.Add(time.Hour))
+			// the hour in progress: the device's figure lags; prefer recorded minutes when larger
+			cur := now.Truncate(time.Hour).Unix()
+			if m := history.HoursFromMinutes(h.hist.Range(dev, now.Truncate(time.Hour), now)); m[cur] > hrs[cur] {
+				hrs[cur] = m[cur]
+			}
+			return hrs, "device"
+		}
+		return history.HoursFromMinutes(h.hist.Range(dev, now.Add(-history.Retention), now)), "recorded"
+	}
+	in := energy.Input{Now: now, Loc: time.Local, Tariff: cfg.Home.Tariff, Currency: cfg.Home.Currency}
+	if id == "all" {
+		in.Hours = map[int64]float64{}
+		src := "recorded"
+		for _, d := range cfg.Devices {
+			hrs, s := hoursOf(d.ID)
+			if s == "device" {
+				src = "device"
+			}
+			for t, v := range hrs {
+				in.Hours[t] += v
+			}
+		}
+		in.Source = src
+	} else {
+		in.Hours, in.Source = hoursOf(id)
+		in.Minutes = h.hist.Range(id, now.Add(-14*24*time.Hour), now)
+	}
+	return energy.Analyze(in)
 }
 
 // Rules is for the automation runner.

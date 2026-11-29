@@ -539,9 +539,11 @@ const Home = (() => {
 
         const signInStep = () => {
           btns.innerHTML = `<button class="btn primary" id="vs-go">Sign In</button>`;
+          const ew = v.kind === "ewelink";
           body.innerHTML = `<p>Sign in with the account you use in the ${esc(v.name)} app. KorIoT lists your devices with their local keys, so the hub can control them directly on your Wi-Fi. Your password is only used for this sign-in and isn't saved.</p>
+            ${ew ? `<p class="muted">eWeLink keeps one session per app, so signing in here can sign the eWeLink app on your phone out. To keep both, create a second eWeLink account, share your devices with it from the phone app, and sign in here with that one.</p>` : ""}
             <div class="form-grid">
-              <label class="field wide"><span>Email</span><input class="input" id="vs-email" type="email" value="${esc(v.email || "")}" autocomplete="username" spellcheck="false"></label>
+              <label class="field wide"><span>${ew ? "Email, or phone number starting with +" : "Email"}</span><input class="input" id="vs-email" type="${ew ? "text" : "email"}" value="${esc(v.email || "")}" autocomplete="username" spellcheck="false"></label>
               <label class="field"><span>Password</span><input class="input" id="vs-pw" type="password" autocomplete="current-password"></label>
               <label class="field"><span>Country code</span><input class="input" id="vs-cc" value="${esc(v.country || "57")}" inputmode="numeric" placeholder="57"></label>
             </div><p class="t-err" id="vs-err"></p>`;
@@ -563,7 +565,7 @@ const Home = (() => {
           body.innerHTML = list.length ? `<p>Add your devices to Home. The hub finds each one's address on your Wi-Fi by itself. If a key changes (for example after re-pairing in ${esc(v.name)}), come back and click <b>Update Key</b>.</p>
             <table class="list"><thead><tr><th>Name</th><th>Type</th><th style="width:130px">Room</th><th style="width:140px"></th></tr></thead><tbody>
             ${list.map((d, i) => `<tr><td><b>${esc(d.name || d.remote_id)}</b><br><span class="muted">${esc(d.home || "")}${d.online === false ? " · offline in the cloud" : ""}</span></td>
-              <td>${d.gateway ? `<span class="muted">behind a gateway (Bluetooth/Zigbee): not supported yet</span>` : d.plugin ? esc(d.plugin_name) : `<select class="input" data-type="${i}"><option value="">Choose…</option>${(pluginsCache || []).filter((p) => p.driver === "tuya-local").map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select>`}</td>
+              <td>${d.gateway ? `<span class="muted">behind a gateway (Bluetooth/Zigbee): not supported yet</span>` : d.plugin ? esc(d.plugin_name) : `<select class="input" data-type="${i}"><option value="">Choose…</option>${(pluginsCache || []).filter((p) => v.kind === "ewelink" ? String(p.driver).startsWith("ewelink") : p.driver === "tuya-local").map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select>`}</td>
               <td>${d.in_home || d.gateway ? "" : `<select class="input" data-room="${i}"><option value="">No room</option>${rooms.map((r) => `<option>${esc(r)}</option>`).join("")}</select>`}</td>
               <td>${d.gateway ? "" : d.in_home ? (d.key_changed ? `<button class="btn" data-add="${i}">Update Key</button>` : `<span class="val s-done">${icon("check", "status-ic")}In Home</span>`)
                 : `<button class="btn primary" data-add="${i}">Add to Home</button>`}</td></tr>`).join("")}</tbody></table>`
@@ -597,6 +599,7 @@ const Home = (() => {
   async function loadEnergy() {
     try {
       H.energy = await hapi(`/energy/${encodeURIComponent(H.energyDev)}?range=${H.range}&buckets=${H.range === "24h" ? 96 : H.range === "7d" ? 84 : 90}`);
+      H.insights = await hapi(`/energy/${encodeURIComponent(H.energyDev)}/insights`).catch(() => null);
       if (H.energyDev === "all") {
         const meters = devs().filter((d) => has(d, "power_meter"));
         H.breakdown = await Promise.all(meters.map((d) => hapi(`/energy/${encodeURIComponent(d.id)}?range=${H.range}&buckets=1`).then((e) => ({ d, e })).catch(() => null)));
@@ -634,11 +637,136 @@ const Home = (() => {
           ${H.breakdown.map(({ d, e: x }) => `<tr><td>${esc(d.name)}</td><td><span class="share"><span style="width:${Math.round(x.kwh / total * 100)}%"></span></span></td><td>${x.kwh.toFixed(3)} kWh</td><td>${money(x.cost, x.currency)}</td></tr>`).join("")}</tbody></table>`;
       }
     }
+    if (meters.length && H.insights && H.insights.hours_known) h += insightsHTML(H.insights, Math.max(560, ($("#page-h-energy").clientWidth || 900) - 60));
     el.innerHTML = h;
     bindOffline(el);
-    const sel = $("#en-dev", el); if (sel) sel.onchange = () => { H.energyDev = sel.value; H.energy = null; tree(); loadEnergy(); renderEnergy(); };
+    bindInsights(el, H.insights, name);
+    const sel = $("#en-dev", el); if (sel) sel.onchange = () => { H.energyDev = sel.value; H.energy = null; H.insights = null; tree(); loadEnergy(); renderEnergy(); };
     $$("[data-range]", el).forEach((b) => (b.onclick = () => { H.range = b.dataset.range; H.energy = null; renderEnergy(); loadEnergy(); }));
     const c = $("#en-chart", el); if (c && e && e.points) bindChart(c, e.points);
+  }
+
+  // ---------------- energy insights: totals, forecasts, patterns ----------------
+  const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const kwh = (v, d) => `${(+v || 0).toFixed(d == null ? (v < 10 ? 2 : 1) : d)}<small> kWh</small>`;
+  const pct = (v) => `${v > 0 ? "+" : ""}${Math.round(v)}%`;
+  const hh = (h) => `${String(h).padStart(2, "0")}:00`;
+  const dayLabel = (iso) => new Date(iso + "T12:00:00").toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+
+  // Bars: past days (solid) and forecast days (light, with a likely range).
+  function barsSVG(items, W, Hh, unit) {
+    const padL = 46, padR = 8, padT = 10, padB = 24, iw = W - padL - padR, ih = Hh - padT - padB;
+    const max = niceMax(Math.max(0.1, ...items.map((d) => d.high || d.v)));
+    const bw = iw / Math.max(1, items.length), y = (v) => padT + ih - v / max * ih;
+    let g = "";
+    for (let i = 0; i <= 4; i++) { const v = max / 4 * i, yy = y(v).toFixed(1); g += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" class="gl"/><text x="${padL - 6}" y="${(+yy + 4).toFixed(1)}" class="ax" text-anchor="end">${+v.toFixed(v < 10 ? 1 : 0)}</text>`; }
+    const every = Math.ceil(items.length / 8);
+    items.forEach((d, i) => {
+      const x = padL + i * bw, w = Math.max(1, bw - 2), cls = d.f ? "bar-f" : d.hot ? "bar-hot" : "bar";
+      const top = y(d.v);
+      g += `<rect class="${cls}" x="${(x + 1).toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(0, y(0) - top).toFixed(1)}" rx="${Math.min(4, w / 2).toFixed(1)}" data-tip="${esc(d.tip)}"/>`;
+      if (d.f && d.high != null) { const cx = (x + 1 + w / 2).toFixed(1); g += `<line class="whisk" x1="${cx}" x2="${cx}" y1="${y(d.high).toFixed(1)}" y2="${y(d.low).toFixed(1)}"/>`; }
+      if (i % every === 0) g += `<text x="${(x + bw / 2).toFixed(1)}" y="${Hh - 8}" class="ax" text-anchor="middle">${esc(d.label)}</text>`;
+      g += `<rect class="hit" x="${x.toFixed(1)}" y="${padT}" width="${bw.toFixed(1)}" height="${ih}" data-tip="${esc(d.tip)}"/>`;
+    });
+    return `<svg class="chart bars" viewBox="0 0 ${W} ${Hh}" width="${W}" height="${Hh}" role="img" aria-label="${esc(unit)}">${g}</svg><div class="ch-tip" hidden></div>`;
+  }
+
+  function heatHTML(ins) {
+    let max = 0; ins.heatmap.forEach((r) => r.forEach((v) => { max = Math.max(max, v); }));
+    const col = (v) => { const t = max ? v / max : 0; const a = [234, 242, 253], b = [31, 95, 191]; return `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * t)).join(",")})`; };
+    let h = `<div class="heat"><div class="heat-row heat-hd"><span></span>${[...Array(24)].map((_, i) => `<span>${i % 3 ? "" : i}</span>`).join("")}</div>`;
+    ins.heatmap.forEach((r, d) => { h += `<div class="heat-row"><span>${DOW[d]}</span>${r.map((v, i) => `<i style="background:${col(v)}" data-tip="${DOW[d]} ${hh(i)}: ${v.toFixed(2)} kWh on average"></i>`).join("")}</div>`; });
+    return h + `<div class="heat-legend"><span>0</span><span class="ramp"></span><span>${max.toFixed(2)} kWh per hour</span></div></div>`;
+  }
+
+  function insightsHTML(ins, W) {
+    const cur = ins.currency, src = ins.source === "device" ? "the meter's own memory" : `what ${hubName()} recorded`;
+    const since = new Date(ins.first_hour * 1000).toLocaleDateString([], { month: "long", day: "numeric", year: "numeric" });
+    let h = `<div class="group-title">Insights <span class="muted">· from ${esc(src)}, ${plural(ins.days, "day")} since ${esc(since)} <button class="btn small" id="in-csv">Export CSV…</button></span></div>`;
+    const me = ins.month_end, n30 = ins.next_30d_total;
+    h += `<div class="cards">
+      <div class="card"><span>Today</span><b>${kwh(ins.Today.kwh)}</b><em>${money(ins.Today.cost, cur)}</em></div>
+      <div class="card"><span>Yesterday</span><b>${kwh(ins.Yesterday.kwh)}</b><em>${money(ins.Yesterday.cost, cur)}</em></div>
+      <div class="card"><span>This month so far</span><b>${kwh(ins.ThisMonth.kwh, 1)}</b><em>${money(ins.ThisMonth.cost, cur)} · last month ${ins.LastMonth.kwh.toFixed(0)} kWh</em></div>
+      ${me && me.kwh ? `<div class="card hl"><span>Month-end estimate</span><b>${kwh(me.kwh, 0)}</b><em>${money(me.cost, cur)} (likely ${money(me.cost_low, cur)}–${money(me.cost_high, cur)})</em></div>` : ""}
+      ${n30 && n30.kwh ? `<div class="card"><span>Next 30 days</span><b>${kwh(n30.kwh, 0)}</b><em>${money(n30.cost, cur)} (${n30.low.toFixed(0)}–${n30.high.toFixed(0)} kWh)</em></div>` : ""}</div>`;
+    // days: last 45 + 14 forecast
+    const past = ins.daily.slice(-45).map((d) => {
+      const hot = ins.anomalies.some((a) => a.kind === "day" && a.when === d.date && a.pct > 0);
+      return { v: d.kwh, label: new Date(d.date + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric" }), hot,
+        tip: `${dayLabel(d.date)}: ${d.kwh.toFixed(2)} kWh · ${money(d.kwh * ins.tariff, cur)}${d.expected ? ` (usual ${d.expected.toFixed(1)})` : ""}${d.hours < 24 ? ` · ${d.hours} h of data` : ""}` };
+    });
+    const fut = ins.next_30d.slice(0, 14).map((d) => ({ v: d.kwh, low: d.low, high: d.high, f: true,
+      label: new Date(d.date + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric" }),
+      tip: `${dayLabel(d.date)} (forecast): ${d.kwh.toFixed(1)} kWh, likely ${d.low.toFixed(1)}–${d.high.toFixed(1)}` }));
+    h += `<div class="sub-title">Daily energy <span class="muted">· last 45 days, then the forecast (light) with its likely range</span></div>
+      <div class="chart-box" data-tips>${barsSVG(past.concat(fut), W, 220, "kWh per day")}</div>`;
+    if (ins.next_24h.length) {
+      const nh = ins.next_24h.map((x) => { const d = new Date(x.t * 1000); return { v: x.kwh, low: x.low, high: x.high, f: true, label: d.toLocaleTimeString([], { hour: "2-digit" }),
+        tip: `${d.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}: ${(x.kwh * 1000).toFixed(0)} W on average expected (${(x.low * 1000).toFixed(0)}–${(x.high * 1000).toFixed(0)})` }; });
+      h += `<div class="sub-title">Next 24 hours <span class="muted">· expected kWh per hour</span></div><div class="chart-box" data-tips>${barsSVG(nh, W, 160, "kWh per hour")}</div>`;
+    }
+    h += `<div class="sub-title">Your usual week <span class="muted">· average kWh in each hour, last 6 weeks</span></div><div class="chart-box" data-tips>${heatHTML(ins)}</div>`;
+    const facts = [];
+    facts.push(["Always-on load", ins.base_load_w > 0 ? `${fmtW(ins.base_load_w)} · ${money(ins.base_load_month_cost, cur)} a month` : "none: the circuit goes fully idle at times"]);
+    facts.push(["Average power", `${fmtW(ins.avg_w)} over the last 14 days`]);
+    if (ins.peak_hours.length) facts.push(["Busiest hours", ins.peak_hours.map(hh).join(", ")]);
+    if (ins.trend_pct) facts.push(["Trend", `${pct(ins.trend_pct)} in the last 4 weeks vs the 4 before`]);
+    if (ins.weekend_pct) facts.push(["Weekends", `${pct(ins.weekend_pct)} per day vs weekdays`]);
+    if (ins.max_day && ins.max_day.kwh) facts.push(["Biggest day", `${dayLabel(ins.max_day.date)}: ${ins.max_day.kwh.toFixed(1)} kWh`]);
+    if (ins.max_hour && ins.max_hour.kwh) facts.push(["Biggest hour (30 days)", `${esc(ins.max_hour.when)}: ${ins.max_hour.kwh.toFixed(2)} kWh`]);
+    h += `<div class="sub-title">Facts</div><table class="list kv"><tbody>${facts.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join("")}</tbody></table>`;
+    const v = ins.voltage;
+    if (v) {
+      const low = v.low_pct > 5;
+      h += `<div class="sub-title">Supply voltage <span class="muted">· ${plural(v.minutes, "minute")} of readings, nominal ${v.nominal} V</span></div>
+        <div class="cards"><div class="card ${low ? "warn" : ""}"><span>Average</span><b>${v.avg.toFixed(1)}<small> V</small></b><em>${(v.avg / v.nominal * 100 - 100).toFixed(1)}% from nominal</em></div>
+        <div class="card"><span>Lowest</span><b>${v.min.toFixed(1)}<small> V</small></b><em>${esc(new Date(v.min_at * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }))}</em></div>
+        <div class="card"><span>Highest</span><b>${v.max.toFixed(1)}<small> V</small></b></div>
+        <div class="card"><span>Below ${Math.round(v.nominal * 0.9)} V</span><b>${v.low_pct.toFixed(0)}<small>% of the time</small></b></div>
+        ${v.drop_per_amp ? `<div class="card"><span>Voltage drop</span><b>${v.drop_per_amp.toFixed(2)}<small> V per A</small></b><em>≈${(v.drop_per_amp).toFixed(2)} Ω between the meter and the supply</em></div>` : ""}
+        ${v.power_factor ? `<div class="card"><span>Power factor</span><b>${v.power_factor.toFixed(2)}</b></div>` : ""}</div>
+        ${low ? `<p class="note">The voltage spends ${v.low_pct.toFixed(0)}% of the time more than 10% below ${v.nominal} V. Appliances like compressors and motors run hotter and less efficiently at low voltage. ${v.drop_per_amp > 0.2 ? `It falls about ${v.drop_per_amp.toFixed(2)} V for every amp drawn, which points to undersized or loose wiring between the meter and the supply, or a weak supply line.` : ""}</p>` : ""}`;
+    }
+    if (ins.signatures.length) {
+      h += `<div class="sub-title">What switches on <span class="muted">· steps of 150 W or more in the last 14 days, grouped by size</span></div>
+        <table class="list"><thead><tr><th>Size</th><th>Times</th><th>Runs for</th><th>Energy</th><th>Last</th></tr></thead><tbody>
+        ${ins.signatures.slice(0, 8).map((x) => `<tr><td><b>${fmtW(x.watts)}</b></td><td>${x.count}</td><td>${x.avg_minutes.toFixed(0)} min</td><td>${x.kwh.toFixed(2)} kWh · ${money(x.kwh * ins.tariff, cur)}</td><td>${esc(new Date(x.last_at * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }))}</td></tr>`).join("")}</tbody></table>`;
+    }
+    if (ins.anomalies.length) {
+      h += `<div class="sub-title">Unusual</div><table class="list"><thead><tr><th>When</th><th>Used</th><th>Usual</th><th></th></tr></thead><tbody>
+        ${ins.anomalies.map((a) => `<tr><td>${esc(a.kind === "day" ? dayLabel(a.when) : a.when)}</td><td>${a.kwh.toFixed(2)} kWh</td><td>${a.expected.toFixed(2)} kWh</td><td class="${a.pct > 0 ? "t-err" : ""}">${pct(a.pct)}</td></tr>`).join("")}</tbody></table>`;
+    }
+    if (ins.monthly.length) {
+      h += `<div class="sub-title">By month</div><table class="list"><thead><tr><th>Month</th><th>Energy</th><th>Cost</th><th>Per day</th></tr></thead><tbody>
+        ${ins.monthly.slice().reverse().map((m) => `<tr><td>${esc(new Date(m.month + "-15T12:00:00").toLocaleDateString([], { month: "long", year: "numeric" }))}${m.days < 28 ? ` <span class="muted">(${m.days} days)</span>` : ""}</td><td>${m.kwh.toFixed(1)} kWh</td><td>${money(m.cost, cur)}</td><td>${(m.kwh / m.days).toFixed(1)} kWh</td></tr>`).join("")}</tbody></table>`;
+    }
+    if (ins.notes.length) h += `<p class="muted">${ins.notes.map(esc).join(" ")}</p>`;
+    return h;
+  }
+
+  function bindInsights(el, ins, name) {
+    $$("[data-tips]", el).forEach((box) => {
+      const tip = $(".ch-tip", box) || box.appendChild(Object.assign(document.createElement("div"), { className: "ch-tip", hidden: true }));
+      box.onmousemove = (ev) => {
+        const t = ev.target.closest("[data-tip]");
+        if (!t) { tip.hidden = true; return; }
+        const r = box.getBoundingClientRect();
+        tip.textContent = t.dataset.tip; tip.hidden = false;
+        tip.style.left = Math.min(r.width - 220, Math.max(0, ev.clientX - r.left + 12)) + "px"; tip.style.top = (ev.clientY - r.top - 36) + "px";
+      };
+      box.onmouseleave = () => { tip.hidden = true; };
+    });
+    const b = $("#in-csv", el);
+    if (b && ins) b.onclick = () => {
+      const rows = [["date", "kwh", "cost", "usual_kwh", "hours_with_data"]].concat(ins.daily.map((d) => [d.date, d.kwh, Math.round(d.kwh * ins.tariff), d.expected || "", d.hours]))
+        .concat(ins.next_30d.map((d) => [d.date + " (forecast)", d.kwh, Math.round(d.kwh * ins.tariff), "", ""]));
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([rows.map((r) => r.join(",")).join("\n")], { type: "text/csv" }));
+      a.download = `koriot-energy-${String(name).replace(/[^\w-]+/g, "-").toLowerCase()}.csv`;
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    };
   }
 
   // Line chart of watts over time: one series, 2px line, recessive grid, crosshair tooltip.

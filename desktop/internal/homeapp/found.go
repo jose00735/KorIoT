@@ -172,9 +172,6 @@ func walkFound(v any, devs map[string]*FoundDevice, cats map[string]string) {
 
 // suggest picks the plugin for a found device: by product ID, then category.
 func suggest(d *FoundDevice, ms []*plugin.Manifest) *plugin.Manifest {
-	if d.Vendor != "tuya" {
-		return nil
-	}
 	has := func(m *plugin.Manifest, key, v string) bool {
 		list, _ := m.Match[key].([]any)
 		for _, x := range list {
@@ -183,6 +180,17 @@ func suggest(d *FoundDevice, ms []*plugin.Manifest) *plugin.Manifest {
 			}
 		}
 		return false
+	}
+	if d.Vendor == "ewelink" {
+		for _, m := range ms {
+			if strings.HasPrefix(m.RouteDrivers()["local"], "ewelink") && (has(m, "models", d.ProductID) || has(m, "ewelink_uiid", d.Category)) {
+				return m
+			}
+		}
+		return nil
+	}
+	if d.Vendor != "tuya" {
+		return nil
 	}
 	for _, m := range ms {
 		if m.RouteDrivers()["local"] == "tuya-local" && d.ProductID != "" && has(m, "product_ids", d.ProductID) {

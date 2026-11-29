@@ -5,7 +5,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	ck "github.com/jose00735/koriot/core/cloud/ewelink"
 	"github.com/jose00735/koriot/core/cloud/tuya"
+	ewd "github.com/jose00735/koriot/core/driver/ewelink"
 )
 
 func TestVendorSignInAndAdd(t *testing.T) {
@@ -74,4 +76,41 @@ func TestVendorSignInAndAdd(t *testing.T) {
 	if _, err := m.VendorDevices(ctx, "vta-plus"); err == nil {
 		t.Fatal("listed without a session")
 	}
+}
+
+func TestEWeLinkSignInAndAdd(t *testing.T) {
+	f := ck.NewFakeCloud("jose@example.com", "hunter2")
+	defer f.Close()
+	ewelinkBase = f.Base
+	defer func() { ewelinkBase = nil }()
+	m, err := New(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop()
+	ctx := context.Background()
+	if _, err := m.VendorSignIn(ctx, "ewelink", "jose@example.com", "bad", "57", ""); err == nil {
+		t.Fatal("wrong password accepted")
+	}
+	devs, err := m.VendorSignIn(ctx, "ewelink", "jose@example.com", "hunter2", "57", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(devs) != 1 || devs[0].Plugin != "sonoff-powr3" || devs[0].ProductID != "SN-ESP32D0-POWR3-01" {
+		t.Fatalf("%+v", devs)
+	}
+	id, err := m.AddVendorDevice("ewelink", ck.FakeDevice, "Casayo", "Patio", devs[0].Plugin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range m.Local.Config().Devices {
+		if d.ID == id {
+			k := ewd.ParseKey(d.Key)
+			if k.DeviceKey != ck.FakeDeviceKey || k.Session == nil || k.Session.AT != "fake-at" {
+				t.Fatalf("key %+v", k)
+			}
+			return
+		}
+	}
+	t.Fatal("device not added")
 }

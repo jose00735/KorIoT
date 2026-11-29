@@ -50,6 +50,9 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /rules", s.addRule)
 	m.HandleFunc("DELETE /rules/{id}", s.deleteRule)
 	m.HandleFunc("GET /energy/{id}", s.energy)
+	m.HandleFunc("GET /energy/{id}/insights", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, s.H.Insights(r.PathValue("id")))
+	})
 	m.HandleFunc("GET /plugins", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.H.Plugins()) })
 	m.HandleFunc("POST /discover", func(w http.ResponseWriter, r *http.Request) {
 		found, err := s.H.Discover(r.Context())
