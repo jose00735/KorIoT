@@ -247,12 +247,13 @@ type Snapshot struct {
 	Flags    map[string]string `json:"flags"`
 	OS       string            `json:"os"`
 	Logs     []Event           `json:"logs"`
+	Apps     []App             `json:"apps"`
 }
 
 func (e *Engine) Snapshot() Snapshot {
 	e.mu.Lock()
 	s := Snapshot{Running: e.running, Settings: e.state.Settings, Procs: map[string]Proc{}, VM: e.vm,
-		Paths: e.paths, OS: runtime.GOOS, Flags: map[string]string{}, Prompts: []*Prompt{}}
+		Paths: e.paths, OS: runtime.GOOS, Flags: map[string]string{}, Prompts: []*Prompt{}, Apps: KnownApps}
 	for k, v := range e.state.Flags {
 		s.Flags[k] = v
 	}

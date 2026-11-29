@@ -395,3 +395,4 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 .found-h span { font-size: 12px; color: var(--ink-2); max-width: 80ch; }
 .found .list td { vertical-align: middle; }
 .found code { font: 11px var(--mono); }
+.field .app-other { margin-top: 6px; }

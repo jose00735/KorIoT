@@ -34,7 +34,7 @@ const STAGE_ICON = { host: "host", java: "java", sdk: "sdk", avd: "avd", python:
 
 const S = {
   snap: null, tab: "vm", tree: "vm", closedHeads: {}, selStage: null, filter: "all", follow: true,
-  sessions: [], reportSession: null, reportMd: "", kind: "account", device: "", capName: "vta-account",
+  sessions: [], reportSession: null, reportMd: "", kind: "account", device: "", capName: "", capNameEdited: false,
   capFrida: true, dialogs: [], termOpen: false, source: "emulator", phone: null,
   section: (() => { try { return localStorage.getItem("koriot.section") || "home"; } catch { return "home"; } })(),
 };
@@ -387,7 +387,8 @@ const SOURCES = {
   both: { label: "Both", sub: "pairing", icon: "frida" },
 };
 function howItRuns(src, pkg) {
-  const app = pkg ? `<code>${esc(pkg)}</code>` : "the vendor app";
+  const known = appName(pkg);
+  const app = known ? `<b>${esc(known.name)}</b>` : pkg ? `<code>${esc(pkg)}</code>` : "the vendor app";
   const wg = S.snap.settings.proxy_mode !== "regular";
   const emu = [
     `The lab starts mitmproxy${wg ? " (WireGuard mode)" : ""}${S.capFrida ? ` and restarts ${app} in the emulator under Frida` : ""}.`,
@@ -439,18 +440,19 @@ function renderCapture() {
     if (useEmu && !vmOn) blockers.push("Power on the virtual machine first (the setup must be finished and the vendor app installed).");
     if (usePhone && !phoneOK) blockers.push("Your phone is not ready for Bluetooth captures yet. Run <b>Set Up Phone…</b> below; it walks you through each step.");
   }
+  const capPkgNow = S.capPkg != null ? S.capPkg : set.package;
   let html = `
     <div class="src-row">
       <span class="field-l">Where do the actions happen?</span>
       <div class="seg-ctl big" role="radiogroup" aria-label="Capture source">${Object.entries(SOURCES).map(([k, v]) => `<button role="radio" aria-checked="${src === k}" class="${src === k ? "on" : ""}" data-src="${k}" ${active ? "disabled" : ""}>${mavIcon(v.icon, 20)}<span><b>${v.label}</b><small>${v.sub}</small></span></button>`).join("")}</div>
     </div>
     ${usePhone ? `<div class="phone-row group"><span class="ph-line">${phoneLine()}</span><button class="btn" data-act="run:phone">${S.phone && S.phone.set_up ? "Set Up Phone Again…" : "Set Up Phone…"}</button></div>` : ""}
-    ${!active ? howItRuns(src, set.package) : ""}
+    ${!active ? howItRuns(src, capPkgNow) : ""}
     <div class="cap-form">
-      <label class="field"><span>Session name</span><input class="input" id="cap-name" value="${esc(active ? c.name : S.capName)}" ${active ? "disabled" : ""}></label>
-      <label class="field"><span>App package</span><input class="input" id="cap-pkg" value="${esc(active ? c.package : set.package)}" placeholder="com.smart.vta" ${active || !useEmu ? "disabled" : ""}></label>
+      <label class="field"><span>Session name</span><input class="input" id="cap-name" value="${esc(active ? c.name : S.capName || capDefaultName(capPkgNow))}" ${active ? "disabled" : ""}></label>
+      <label class="field"><span>App</span>${appPicker("cap-pkg", active ? c.package : capPkgNow, active || !useEmu, !active && S.capOther)}</label>
       <label class="field"><span>Device kind</span><select class="input" id="cap-kind">${kinds}</select></label>
-      <label class="field"><span>Device label</span><input class="input" id="cap-dev" value="${esc(S.device)}" placeholder="vta-plug-living"></label>
+      <label class="field"><span>Device label</span><input class="input" id="cap-dev" value="${esc(S.device)}" placeholder="${esc(appSlug(capPkgNow) + "-" + (S.kind === "account" ? "app" : S.kind) + "-living")}"></label>
       ${active ? `<button class="btn danger" id="cap-stop">${icon("stop")}Stop Capture</button>`
                : `<button class="btn primary" id="cap-start" ${blockers.length ? "disabled" : ""}>${icon("record")}Start Capture</button>`}
     </div>
@@ -496,9 +498,19 @@ function renderCapture() {
   $$("[data-stop-pull]").forEach((b) => (b.onclick = () => { b.disabled = true; act(() => api("/api/capture/stop-pull", {}), "The pull could not be stopped."); }));
   const val = (id) => ($(id) ? $(id).value.trim() : "");
   $$("[data-src]").forEach((b) => (b.onclick = () => { S.source = b.dataset.src; if (S.source !== "emulator") refreshPhone(); renderCapture(); }));
-  $("#cap-kind").onchange = (e) => { S.kind = e.target.value; renderCapture(); };
+  $("#cap-kind").onchange = (e) => { S.kind = e.target.value; if (!S.capNameEdited) S.capName = ""; renderCapture(); };
+  wireAppPicker(document, "cap-pkg", (pkg) => {
+    S.capOther = pkg === "*";
+    S.capPkg = S.capOther ? "" : pkg;
+    if (!S.capNameEdited) S.capName = "";
+    const a = appName(pkg);
+    if (a && a.kind && CHECKLISTS[a.kind]) S.kind = a.kind;
+    renderCapture();
+    if (S.capOther && $("#cap-pkg")) $("#cap-pkg").focus();
+  });
+  if ($("#cap-pkg")) $("#cap-pkg").oninput = (e) => { S.capPkg = e.target.value.trim(); };
   $("#cap-dev").oninput = (e) => { S.device = e.target.value.trim(); };
-  if ($("#cap-name")) $("#cap-name").oninput = (e) => { S.capName = e.target.value; };
+  if ($("#cap-name")) $("#cap-name").oninput = (e) => { S.capName = e.target.value; S.capNameEdited = true; };
   if ($("#cap-frida")) $("#cap-frida").onchange = (e) => { S.capFrida = e.target.checked; renderCapture(); };
   if ($("#cap-start")) $("#cap-start").onclick = () => act(() => api("/api/capture/start", { name: val("#cap-name"), package: val("#cap-pkg"), source: src, frida: S.capFrida }), "The capture could not start.");
   if ($("#cap-stop")) $("#cap-stop").onclick = () => act(() => api("/api/capture/stop", {}));
@@ -821,6 +833,31 @@ function offerSetup(msg) {
       $("#os-go", d).focus();
     });
 }
+// Vendor app picker: the known apps by name, or "Other…" with a package field.
+function appPicker(id, value, disabled, wantOther) {
+  const apps = (S.snap && S.snap.apps) || [];
+  const known = apps.some((a) => a.package === value);
+  const other = wantOther || (!!value && !known);
+  return `<select class="input" id="${id}-sel" ${disabled ? "disabled" : ""}>
+      ${value || other ? "" : `<option value="" selected>Choose an app…</option>`}
+      ${apps.map((a) => `<option value="${esc(a.package)}" ${a.package === value ? "selected" : ""}>${esc(a.name)} (${esc(a.devices)})</option>`).join("")}
+      <option value="*" ${other ? "selected" : ""}>Other app…</option></select>
+    <input class="input app-other" id="${id}" value="${esc(value || "")}" placeholder="Android package, e.g. com.example.app" ${disabled ? "disabled" : ""} ${other ? "" : "hidden"}>`;
+}
+function wireAppPicker(root, id, onPick) {
+  const sel = $(`#${id}-sel`, root), inp = $(`#${id}`, root);
+  if (!sel) return;
+  sel.onchange = () => {
+    const v = sel.value;
+    inp.hidden = v !== "*";
+    if (v === "*") { inp.value = ""; inp.focus(); } else inp.value = v;
+    if (onPick) onPick(v);
+  };
+}
+const appSlug = (pkg) => { const a = appName(pkg); return a ? a.name.toLowerCase().replace(/[^a-z0-9]+/g, "") .replace(/\d+$/, "") || "app" : (pkg || "app").split(".").pop(); };
+const capDefaultName = (pkg) => `${appSlug(pkg)}-${S.kind}`;
+const appName = (pkg) => ((S.snap && S.snap.apps) || []).find((a) => a.package === pkg);
+
 function settingsDialog() {
   const s = S.snap.settings;
   const body = `<div class="form-grid">
@@ -828,12 +865,13 @@ function settingsDialog() {
       <label class="field"><span>Network capture</span><select class="input" id="set-proxy">
         <option value="wireguard" ${s.proxy_mode !== "regular" ? "selected" : ""}>WireGuard tunnel: all traffic, including MQTT (recommended)</option>
         <option value="regular" ${s.proxy_mode === "regular" ? "selected" : ""}>HTTP proxy: HTTP and HTTPS only</option></select></label>
-      <label class="field"><span>Vendor app package</span><input class="input" id="set-pkg" value="${esc(s.package)}" placeholder="com.smart.vta"></label>
+      <label class="field"><span>Vendor app</span>${appPicker("set-pkg", s.package, false)}</label>
       <span class="muted" style="font-size:11px">Network mode applies the next time the virtual machine powers on. Memory changes after re-running the “Emulator” stage. Bluetooth is recorded on your real phone (Set Up Phone…).</span>
     </div>`;
   localDialog(sheet("avd", "Virtual Machine Settings", body, `<button class="btn" id="set-cancel">Cancel</button><button class="btn primary" id="set-save">Save</button>`),
     (d, close) => {
       $("#set-cancel", d).onclick = close;
+      wireAppPicker(d, "set-pkg");
       $("#set-save", d).onclick = async () => {
         const next = { ...s, ram_mb: +$("#set-ram", d).value, proxy_mode: $("#set-proxy", d).value, package: $("#set-pkg", d).value.trim(),
           bluetooth: false };

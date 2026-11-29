@@ -825,11 +825,8 @@ func (c *Ctx) pullFromPhone() (string, []string, error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("cannot list apps on %s: %s", phone, out)
 	}
-	pkgs := packagesFrom(out)
-	if def := c.e.Settings().Package; def != "" {
-		pkgs = append([]string{def}, pkgs...)
-	}
-	pkg, err := c.Ask("pick", "Which app should be copied?", "Apps installed on "+phone+" (VTA+ is com.smart.vta).", pkgs...)
+	pkgs := knownFirst(packagesFrom(out), c.e.Settings().Package)
+	pkg, err := c.Ask("pick", "Which app should be copied?", "Apps installed on "+phone+" ("+appHint()+").", pkgs...)
 	if err != nil {
 		return "", nil, err
 	}
