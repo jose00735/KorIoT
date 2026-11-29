@@ -145,7 +145,13 @@ func (e *Engine) StartCapture(name, pkg, source string, frida bool) (*CaptureSta
 	if name == "" {
 		name = "session"
 	}
-	dir := filepath.Join(e.paths.Captures, time.Now().Format("2006-01-02")+"-"+name)
+	// a reused name gets its own folder (-2, -3 …): appending to an earlier
+	// session's files would mix two recordings in one report
+	base := filepath.Join(e.paths.Captures, time.Now().Format("2006-01-02")+"-"+name)
+	dir := base
+	for n := 2; exists(dir); n++ {
+		dir = fmt.Sprintf("%s-%d", base, n)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
