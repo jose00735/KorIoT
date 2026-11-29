@@ -266,6 +266,9 @@ func (s *Server) routes() {
 		writeJSON(w, st)
 	})
 
+	m.HandleFunc("POST /api/capture/stop-pull", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]bool{"stopped": s.eng.StopPhonePull()})
+	})
 	m.HandleFunc("POST /api/capture/tag", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Type, Device, Action, Kind, Note string

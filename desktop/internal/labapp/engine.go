@@ -375,6 +375,7 @@ func (e *Engine) runOne(ctx context.Context, s *Stage) (err error) {
 
 // Cancel stops the running stage.
 func (e *Engine) Cancel() {
+	e.StopPhonePull()
 	e.mu.Lock()
 	cancel := e.cancel
 	prompts := e.prompts

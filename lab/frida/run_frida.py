@@ -50,13 +50,24 @@ def main() -> None:
     out = (session_dir / "frida.jsonl").open("a", encoding="utf-8")
     lock = threading.Lock()
 
-    device = frida.get_device(args.device) if args.device else frida.get_usb_device(timeout=10)
-    if args.attach:
-        pid = device.get_process(args.package).pid
-        session = device.attach(pid)
+    device = None
+    for attempt in range(3):  # frida-server may have just (re)started: give it a moment
+        try:
+            device = frida.get_device(args.device, timeout=10) if args.device else frida.get_usb_device(timeout=10)
+            if args.attach:
+                pid = device.get_process(args.package).pid
+                session = device.attach(pid)
+            else:
+                print(f"restarting {args.package} under Frida…", flush=True)
+                pid = device.spawn([args.package])
+                session = device.attach(pid)
+            break
+        except (frida.ServerNotRunningError, frida.TransportError, frida.TimedOutError, frida.InvalidOperationError) as e:
+            print(f"Frida could not reach the app yet ({e}); retrying…", flush=True)
+            time.sleep(3)
     else:
-        pid = device.spawn([args.package])
-        session = device.attach(pid)
+        print("Frida could not start the app: is frida-server running in the emulator?", file=sys.stderr)
+        sys.exit(2)
 
     script = session.create_script(ensure_agent())
     counts: dict[str, int] = {}

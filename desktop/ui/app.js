@@ -435,7 +435,7 @@ function renderCapture() {
   const kinds = Object.keys(CHECKLISTS).map((k) => `<option value="${k}" ${S.kind === k ? "selected" : ""}>${esc(KIND_LABEL[k])}</option>`).join("");
   const blockers = [];
   if (!active) {
-    if (c && c.pulling) blockers.push("Wait for the phone's Bluetooth log from the last capture to finish downloading.");
+    if (c && c.pulling) blockers.push(`Wait for the phone's Bluetooth log from the last capture to finish downloading, or <button class="link" data-stop-pull>stop pulling it</button>.`);
     if (useEmu && !vmOn) blockers.push("Power on the virtual machine first (the setup must be finished and the vendor app installed).");
     if (usePhone && !phoneOK) blockers.push("Your phone is not ready for Bluetooth captures yet. Run <b>Set Up Phone…</b> below; it walks you through each step.");
   }
@@ -479,7 +479,10 @@ function renderCapture() {
   } else if (c && !c.active) {
     const csrc = c.source || "emulator";
     if (c.pulling) {
-      html += `<div class="notice pulling">${mavIcon("phone", 32)}<span><b>Pulling the Bluetooth log from your phone…</b><br>The phone is writing a bug report (1 to 3 minutes). Keep it connected and unlocked. Only the Bluetooth log is kept.<br><span class="aqua-progress wide"><span style="width:100%"></span></span></span></div>`;
+      html += `<div class="notice pulling">${mavIcon("phone", 32)}<span><b>Pulling the Bluetooth log from your phone…</b><br>The phone is writing a bug report (1 to 3 minutes). Keep it connected and unlocked. Only the Bluetooth log is kept.<br><span class="aqua-progress wide"><span style="width:100%"></span></span>
+        <button class="btn" data-stop-pull>Stop Pulling</button> <span class="muted">You can pull it again later with Try Again.</span></span></div>`;
+    } else if (csrc !== "emulator" && c.phone_log === "stopped") {
+      html += `<div class="notice">${icon("alert")}<span><b>You stopped pulling the Bluetooth log.</b><br>The partial bug report was deleted. Everything else from this capture is saved.<br><button class="link" id="cap-pull">Try again</button> · <button class="link" id="cap-build">build the report without it</button></span></div>`;
     } else if (csrc !== "emulator" && c.phone_log && c.phone_log.startsWith("failed")) {
       html += `<div class="notice">${icon("alert")}<span><b>The Bluetooth log could not be pulled.</b><br>${esc(cap(c.phone_log.replace(/^failed: /, "")))}<br><button class="link" id="cap-pull">Try again</button></span></div>`;
     } else {
@@ -490,6 +493,7 @@ function renderCapture() {
   }
   $("#page-capture").innerHTML = html;
   renderCaptureCounters();
+  $$("[data-stop-pull]").forEach((b) => (b.onclick = () => { b.disabled = true; act(() => api("/api/capture/stop-pull", {}), "The pull could not be stopped."); }));
   const val = (id) => ($(id) ? $(id).value.trim() : "");
   $$("[data-src]").forEach((b) => (b.onclick = () => { S.source = b.dataset.src; if (S.source !== "emulator") refreshPhone(); renderCapture(); }));
   $("#cap-kind").onchange = (e) => { S.kind = e.target.value; renderCapture(); };

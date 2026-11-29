@@ -39,8 +39,9 @@ type Capture struct {
 	Source   string // emulator, phone, both
 	Phone    string // phone adb serial (phone/both)
 	offsets  []float64
-	pulling  bool
-	phoneLog string
+	pulling    bool
+	phoneLog   string
+	pullCancel context.CancelFunc
 	history  []TagRec
 	current  *TagRec
 	active   bool
@@ -199,7 +200,11 @@ func (e *Engine) StartCapture(name, pkg, source string, frida bool) (*CaptureSta
 			e.Log("capture", "warn", "frida-server is not installed: capturing without Frida hooks")
 			c.Frida = false
 		} else {
-			e.startFridaServer(vm.Serial)
+			// reuse a running frida-server: restarting it right before the app
+			// launch can make the launch fail
+			if out, _ := e.adbQuick(5*time.Second, vm.Serial, "shell", "pidof", "frida-server"); strings.TrimSpace(out) == "" {
+				e.startFridaServer(vm.Serial)
+			}
 			if _, err := e.StartProc("frida", "capture", nil, e.paths.VenvPython(), e.script("frida/run_frida.py"),
 				"--package", pkg, "--session", dir, "--device", vm.Serial); err != nil {
 				e.Log("capture", "warn", "Frida: "+err.Error())
@@ -301,8 +306,16 @@ func (e *Engine) finishPhoneCapture(c *Capture) {
 		offset += o / float64(len(c.offsets))
 	}
 	result := ""
-	e.runOne(context.Background(), &Stage{ID: "capture", Title: "Phone Bluetooth log", run: func(ctx *Ctx) error {
+	pctx, cancel := context.WithCancel(context.Background())
+	c.mu.Lock()
+	c.pullCancel = cancel
+	c.mu.Unlock()
+	e.runOne(pctx, &Stage{ID: "capture", Title: "Phone Bluetooth log", run: func(ctx *Ctx) error {
 		n, err := ctx.pullPhoneLog(c.Dir, c.Phone, offset)
+		if pctx.Err() != nil {
+			result = "stopped"
+			return errors.New("you stopped the pull")
+		}
 		if err != nil {
 			result = "failed: " + err.Error()
 			return err
@@ -310,12 +323,38 @@ func (e *Engine) finishPhoneCapture(c *Capture) {
 		result = fmt.Sprintf("%d Bluetooth events", n)
 		return nil
 	}})
+	cancel()
+	if result == "stopped" {
+		// a half-written bug report holds personal data: never keep it
+		os.Remove(filepath.Join(c.Dir, "phone-bugreport.zip"))
+		e.Log("capture", "warn", "stopped pulling the Bluetooth log; Try Again pulls it whenever you want")
+	}
 	c.mu.Lock()
 	c.pulling = false
+	c.pullCancel = nil
 	c.phoneLog = result
 	c.mu.Unlock()
 	e.setStage("capture", func(st *StageState) { st.Label = c.Name })
 	e.bus.Publish(Event{T: "capture", Data: c.State()})
+}
+
+// StopPhonePull stops a running pull of the phone's Bluetooth log (the bug
+// report can take minutes, or hang on some phones).
+func (e *Engine) StopPhonePull() bool {
+	e.mu.Lock()
+	c := e.capture
+	e.mu.Unlock()
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	cancel := c.pullCancel
+	c.mu.Unlock()
+	if cancel == nil {
+		return false
+	}
+	cancel()
+	return true
 }
 
 // RetryPhoneLog pulls the phone log again for the last capture.
