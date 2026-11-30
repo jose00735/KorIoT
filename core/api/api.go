@@ -217,6 +217,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			if e.DeviceID != "" && !s.canSee(r, e.DeviceID) {
 				continue
 			}
+			if a, ok := e.Data.(people.Approval); ok && !whoOf(r).Owner() {
+				// only the answer, and only to the one who asked
+				if a.Status == "waiting" || whoOf(r).Person == nil || a.User != whoOf(r).Person.ID {
+					continue
+				}
+			}
 			b, _ := json.Marshal(e)
 			fmt.Fprintf(w, "data: %s\n\n", b)
 			fl.Flush()
@@ -240,6 +246,14 @@ func (s *Server) command(w http.ResponseWriter, r *http.Request) {
 		err = s.Guard.Command(ctx, whoOf(r), cmd, "hub-lan")
 	} else {
 		err = s.H.Command(ctx, cmd)
+	}
+	var pend *people.Pending
+	if errors.As(err, &pend) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		json.NewEncoder(w).Encode(map[string]any{"pending": true, "approval": pend.Approval,
+			"message": "Waiting for the owner to allow it"})
+		return
 	}
 	if err != nil {
 		fail(w, http.StatusConflict, err)

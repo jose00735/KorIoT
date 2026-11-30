@@ -155,9 +155,10 @@ const (
 	EvScene       = "scene"
 	EvEnergy      = "energy.sample"
 	EvRule        = "rule.fired"
-	EvTrace       = "trace"  // a readable step: command, device frame, cloud call
-	EvPacket      = "packet" // bytes sent to or received from a device
-	EvPeople      = "people" // someone joined, left, or their permissions changed
+	EvTrace       = "trace"    // a readable step: command, device frame, cloud call
+	EvPacket      = "packet"   // bytes sent to or received from a device
+	EvPeople      = "people"   // someone joined, left, or their permissions changed
+	EvApproval    = "approval" // an order waiting for the owner, or its answer
 )
 
 // Event is something that happened in the hub.

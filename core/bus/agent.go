@@ -32,6 +32,8 @@ type Agent struct {
 	// Wi-Fi and paired Bluetooth devices.
 	Nearby func(ctx context.Context) (wifi, bt []map[string]any)
 	Logf   func(format string, a ...any)
+	// OnDirect gets the devices this phone may control itself (see direct.go).
+	OnDirect func(DirectList)
 
 	mu      sync.Mutex
 	ctx     context.Context
@@ -93,6 +95,7 @@ func (a *Agent) add(c *Client, name string) {
 		}
 	}
 	c.Subscribe(a.prefix()+"config", a.onConfig)
+	c.Subscribe(a.prefix()+"direct", a.onDirect)
 	c.Subscribe(a.prefix()+"dev/+/write", a.onWrite)
 	c.Start()
 	a.mu.Lock()
@@ -325,3 +328,16 @@ func (a *Agent) Stop() {
 		c.Close()
 	}
 }
+
+func (a *Agent) onDirect(m Message) {
+	var l DirectList
+	if o, err := OpenHost(a.Hosting.Key, m.Payload, &l); err != nil || o != "hub" {
+		return
+	}
+	if a.OnDirect != nil {
+		a.OnDirect(l)
+	}
+}
+
+// ReportDirect tells the hub about an order this phone carried out itself.
+func (a *Agent) ReportDirect(d DirectDone) error { return a.publish("direct/done", d, false) }

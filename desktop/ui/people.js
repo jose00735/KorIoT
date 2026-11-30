@@ -77,7 +77,8 @@ window.People = (() => {
     const parts = [esc(what)];
     if (g.hours && g.hours.from) parts.push(`${esc(g.hours.from)}–${esc(g.hours.to)}`);
     if (g.quota && g.quota.minutes) parts.push(`${fmtMin(g.quota.minutes)} a ${g.quota.per === "week" ? "week" : "day"}`);
-    parts.push(g.direct ? "directly on the Wi-Fi" : "through the hub");
+    const relay = { ask: "through the hub if you allow each time", deny: "never through the hub" }[g.relay] || "through the hub";
+    parts.push(g.direct ? `directly on the Wi-Fi, else ${relay}` : relay);
     return parts.join(" · ");
   }
   const fmtMin = (m) => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? " " + (m % 60) + " min" : ""}` : `${m} min`;
@@ -115,7 +116,12 @@ window.People = (() => {
        <div class="sub-title">What they can do</div>
        <div class="radio-list"><label><input type="radio" name="pm-allow" value="switch" ${!(g.allow || []).includes("*") ? "checked" : ""}><span>Switch on and off</span></label>
          <label><input type="radio" name="pm-allow" value="all" ${(g.allow || []).includes("*") ? "checked" : ""}><span>Everything the device offers (brightness, colour, timers…)</span></label></div>
-       <div class="radio-list"><label><input type="checkbox" id="pm-direct" ${g.direct ? "checked" : ""}><span>Their phone talks to the devices directly on the Wi-Fi (fastest, works with the hub off). Removing them later means re-pairing those devices. Leave off for tenants and guests.</span></label></div>
+       <div class="sub-title">On the device's Wi-Fi</div>
+       <div class="radio-list"><label><input type="checkbox" id="pm-direct" ${g.direct ? "checked" : ""}><span>Their phone controls the devices itself when it's on their Wi-Fi (fastest, works with the hub off). The hub sends that phone the devices' keys, so removing them later means re-pairing those devices. Devices with a time limit always go through the hub. Leave off for tenants and guests.</span></label></div>
+       <div class="sub-title">Through the hub or another phone</div>
+       <p class="muted small">When their phone isn't on the device's Wi-Fi, the hub (or a family phone near the device) can pass their orders on.</p>
+       <div class="radio-list">${[["allow", "Always allow"], ["ask", "Ask me each time (you get a request to allow or deny; it expires after 2 minutes)"], ["deny", "Never: only directly, on the device's Wi-Fi"]].map(([v, l]) =>
+         `<label><input type="radio" name="pm-relay" value="${v}" ${(g.relay || "allow") === v ? "checked" : ""}><span>${l}</span></label>`).join("")}</div>
        <div class="sub-title">When</div>
        <div class="form-grid"><label class="field"><span>From</span><input class="input" type="time" id="pm-from" value="${esc((g.hours && g.hours.from) || "")}"></label>
          <label class="field"><span>Until</span><input class="input" type="time" id="pm-to" value="${esc((g.hours && g.hours.to) || "")}"></label></div>
@@ -130,7 +136,10 @@ window.People = (() => {
         $("#pm-save", d).onclick = () => gate(() => act(async () => {
           const devices = $$(".pm-devs input:checked", d).map((x) => x.value);
           const allow = $('input[name="pm-allow"]:checked', d).value === "all" ? ["*"] : ["switch.*", "countdown.*"];
-          const grant = { devices, allow, direct: $("#pm-direct", d).checked };
+          const grant = { devices, allow, direct: $("#pm-direct", d).checked, relay: $('input[name="pm-relay"]:checked', d).value };
+          if (grant.relay === "deny" && !grant.direct) {
+            if (!confirmInline($("#pm-save", d), "Save Anyway")) { setStatus("With Never and no direct control they can't use these devices at all"); return; }
+          }
           const f = $("#pm-from", d).value, t = $("#pm-to", d).value;
           if (f && t) grant.hours = { from: f, to: t };
           const per = $("#pm-per", d).value, hrs = parseFloat($("#pm-h", d).value);
@@ -156,5 +165,52 @@ window.People = (() => {
   }
   window.korJoinLink = join;
 
-  return { render, gate, join };
+  // ---- orders waiting for the owner (relay mode "Ask me each time") ----
+  const AP = { queue: [], open: null };
+  function what(a) {
+    const p = a.params || {};
+    if (a.capability === "switch" && a.action === "set") return `turn ${p.on ? "on" : "off"} ${a.device_name}`;
+    if (a.capability === "switch" && a.action === "toggle") return `switch ${a.device_name} on or off`;
+    return `${a.capability}.${a.action}${Object.keys(p).length ? " " + JSON.stringify(p) : ""} on ${a.device_name}`;
+  }
+  function approval(a) {
+    if (!a || !a.id) return;
+    if (a.status !== "waiting") { // answered (here or on another screen) or expired
+      AP.queue = AP.queue.filter((x) => x.id !== a.id);
+      if (AP.open && AP.open.id === a.id) { AP.open.close(); AP.open = null; nextApproval(); }
+      return;
+    }
+    if (AP.queue.some((x) => x.id === a.id) || (AP.open && AP.open.id === a.id)) return;
+    AP.queue.push(a);
+    nextApproval();
+  }
+  function nextApproval() {
+    if (AP.open || !AP.queue.length) return;
+    const a = AP.queue.shift();
+    const left = () => Math.max(0, Math.round(a.expires - Date.now() / 1000));
+    if (left() <= 0) return nextApproval();
+    localDialog(sheet("phone", `${a.name} asks to ${what(a)}`,
+      `<p><b>${esc(a.name)}</b>${a.phone ? ` (${esc(a.phone)})` : ""} asked the hub to do it for them: their phone isn't controlling that device itself. Their permission says to ask you each time.</p>
+       <p class="muted small" id="ap-left"></p>`,
+      `<button class="btn" id="ap-no">Deny</button><button class="btn primary" id="ap-yes">Allow</button>`, "hform"),
+      (d, close) => {
+        AP.open = { id: a.id, close };
+        const tick = () => { const n = left(); const el = $("#ap-left", d); if (el) el.textContent = n ? `Expires in ${n} s.` : "Expired."; return n; };
+        tick();
+        const iv = setInterval(() => { if (!tick()) { clearInterval(iv); done(); } }, 1000);
+        const done = () => { clearInterval(iv); if (AP.open && AP.open.id === a.id) { AP.open = null; close(); } nextApproval(); };
+        const answer = (allow) => act(async () => {
+          const r = await hapi(`/approvals/${a.id}`, { allow });
+          setStatus(allow ? (r.result ? `${a.device_name}: ${r.result}` : `Allowed: ${a.name} could ${what(a)}`) : `Denied ${a.name}'s request`);
+          done();
+        }, "The answer couldn't be sent.");
+        $("#ap-yes", d).onclick = () => answer(true);
+        $("#ap-no", d).onclick = () => answer(false);
+      });
+  }
+  async function loadApprovals() {
+    try { (await hapi("/approvals")).forEach(approval); } catch { /* older hub, or not the owner */ }
+  }
+
+  return { render, gate, join, approval, loadApprovals };
 })();

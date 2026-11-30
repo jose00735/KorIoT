@@ -71,7 +71,11 @@ const Home = (() => {
     H.es = new EventSource("/api/home/events");
     H.es.onmessage = (m) => onEvent(JSON.parse(m.data));
     H.es.onerror = () => { if (S.section === "home") setStatus(`Reconnecting to ${hubName()}…`); };
-    H.es.onopen = () => { if (S.section === "home") setStatus("Ready"); if (H.offline) reload(); };
+    H.es.onopen = () => {
+      if (S.section === "home") setStatus("Ready");
+      if (H.offline) reload();
+      if (!member() && window.People) People.loadApprovals(); // requests that came while this screen was away
+    };
   }
 
   function onEvent(e) {
@@ -90,6 +94,14 @@ const Home = (() => {
       case "people": // joined, left, or permissions changed: members see their new devices now
         reload();
         return;
+      case "approval": { // an order waiting for the owner, or the answer to the one who asked
+        const a = e.data || {};
+        if (!member()) { if (window.People) People.approval(a); return; }
+        if (a.status === "allowed") setStatus(a.result ? `${a.device_name}: ${a.result}` : `Allowed: ${a.device_name} done`);
+        else if (a.status === "denied") showMessage(`${a.device_name}: not allowed this time`, "The owner didn't allow it.");
+        else if (a.status === "expired") showMessage(`${a.device_name}: no answer`, "The owner didn't answer in 2 minutes. Try again, or use it from its own Wi-Fi.");
+        return;
+      }
       case "trace":
       case "packet":
         if (window.KorConsole) window.KorConsole.hubEvent(e);
@@ -221,8 +233,15 @@ const Home = (() => {
   }
 
   async function command(id, capability, action, params) {
-    try { await hapi("/command", { device_id: id, capability, action, params }); }
-    catch (e) { showMessage("The device did not take the command.", e.message); }
+    try {
+      const r = await hapi("/command", { device_id: id, capability, action, params });
+      if (r && r.pending) { setStatus(member() ? "Waiting for the owner to allow it…" : "Waiting for approval…"); return; }
+      if (r && r.route === "direct") {
+        const d = dev(id);
+        if (d && r.state) { for (const [k, v] of Object.entries(r.state)) d.state[k] = Object.assign(d.state[k] || {}, v); updateTile(d); if (H.sheetDev === id) updateDeviceSheet(); }
+        setStatus("Done directly on the device's Wi-Fi");
+      }
+    } catch (e) { showMessage("The device did not take the command.", e.message); }
   }
 
   // ---------------- devices ----------------

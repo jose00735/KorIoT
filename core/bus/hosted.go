@@ -362,6 +362,11 @@ func (b *HubBus) onHost(m Message) {
 		return
 	}
 	switch {
+	case len(parts) == 3 && parts[1] == "direct" && parts[2] == "done":
+		var d DirectDone
+		if o, err := OpenHost(k, m.Payload, &d); err == nil && o == host {
+			b.onDirectDone(host, d)
+		}
 	case len(parts) == 2 && parts[1] == "nearby":
 		var n Nearby
 		if o, err := OpenHost(k, m.Payload, &n); err != nil || o != host {

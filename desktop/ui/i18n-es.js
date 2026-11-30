@@ -94,4 +94,10 @@ window.KOR_ES = {
   // common errors
   "the speaker isn't connected over Bluetooth yet": "el parlante aún no está conectado por Bluetooth",
   "not allowed": "no permitido",
+  // direct control and the owner's approvals
+  "Waiting for the owner to allow it…": "Esperando que el dueño lo permita…", "Waiting for the owner to allow it": "Esperando que el dueño lo permita",
+  "Done directly on the device's Wi-Fi": "Hecho directamente en el Wi-Fi del dispositivo",
+  "The owner didn't allow it.": "El dueño no lo permitió.",
+  "The owner didn't answer in 2 minutes. Try again, or use it from its own Wi-Fi.": "El dueño no respondió en 2 minutos. Inténtalo de nuevo o úsalo desde su propio Wi-Fi.",
+  "The device did not take the command.": "El dispositivo no recibió la orden.",
 };

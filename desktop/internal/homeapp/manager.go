@@ -92,8 +92,9 @@ type Manager struct {
 	hostMu   sync.Mutex        // one hostStep at a time
 	agent    *bus.Agent        // this phone reaching devices for the active hub
 	agentFor string
-	hostAt   time.Time // when the running agent last checked its hosting with the hub
-	hostHave []byte    // what it got then (relays, port, key)
+	hostAt   time.Time   // when the running agent last checked its hosting with the hub
+	hostHave []byte      // what it got then (relays, port, key)
+	direct   directState // devices this phone may control itself (family phones)
 	ringMu   sync.Mutex
 	ring     []string // recent log lines, for log captures
 }
@@ -238,6 +239,9 @@ func (m *Manager) Handler() http.Handler {
 		rem, ok := m.active()
 		if !ok || m.StandingIn() {
 			m.local.ServeHTTP(w, r)
+			return
+		}
+		if m.directCommand(w, r, rem) {
 			return
 		}
 		m.proxy(rem).ServeHTTP(w, r)

@@ -70,6 +70,7 @@ func (m *Manager) hostStep() {
 		return hs, data, err
 	}
 	if cur != nil && curFor == rem.ID {
+		m.flushDirect() // reports of direct orders made while the hub was away
 		// running: every few minutes ask the hub again, and start over when
 		// the relays, their logins, the bus port or the key changed
 		m.mu.Lock()
@@ -124,8 +125,10 @@ func (m *Manager) startAgent(rem Remote, hs bus.Hosting, have []byte) bool {
 	for _, p := range m.Local.Plugins() {
 		ps[p.ID] = p
 	}
+	hubID := rem.ID
 	a := &bus.Agent{Hosting: hs, LAN: lan, Token: rem.Token, Name: m.phoneName(), Plugins: ps, Nearby: m.nearby,
-		Logf: func(f string, x ...any) { m.log("info", fmt.Sprintf(f, x...)) }}
+		Logf:     func(f string, x ...any) { m.log("info", fmt.Sprintf(f, x...)) },
+		OnDirect: func(l bus.DirectList) { m.onDirect(hubID, l); m.flushDirect() }}
 	a.Start()
 	m.mu.Lock()
 	m.agent, m.agentFor = a, rem.ID
@@ -166,6 +169,7 @@ func (m *Manager) nearby(ctx context.Context) (wifi, bt []map[string]any) {
 			json.Unmarshal(b, &x)
 			wifi = append(wifi, x)
 		}
+		m.seenTuya(wifi)
 	}
 	if ps, err := samsungspp.PairedDevices(ctx); err == nil {
 		for _, d := range api.BluetoothMatches(ps, m.Local.Plugins(), nil) {

@@ -39,6 +39,10 @@ window.I18n = (() => {
     [/^(\d[\d.,]*) kWh in 24 h(.*)$/, (m) => `${m[1]} kWh en 24 h${(m[2] || "").replace("peak", "pico")}`],
     [/^You use (.+) with the devices its owner shares with you\.$/, (m) => `Usas ${m[1] === "this home" ? "esta casa" : m[1]} con los dispositivos que su dueño comparte contigo.`],
     [/^Log from (.+)$/, (m) => `Registro de ${m[1]}`],
+    [/^(.+): not allowed this time$/, (m) => `${m[1]}: no lo permitieron esta vez`],
+    [/^(.+): no answer$/, (m) => `${m[1]}: sin respuesta`],
+    [/^Allowed: (.+) done$/, (m) => `Permitido: ${m[1]} listo`],
+    [/^(.+) can use (.+) only from its own Wi-Fi: the owner doesn't let the hub pass on (.+)'s orders$/, (m) => `${m[1]} solo puede usar ${m[2]} desde su propio Wi-Fi: el dueño no deja que el hub pase sus órdenes`],
   ];
   let lang = "en", obs = null;
   const DAYS = { Sun: "dom", Mon: "lun", Tue: "mar", Wed: "mié", Thu: "jue", Fri: "vie", Sat: "sáb" };

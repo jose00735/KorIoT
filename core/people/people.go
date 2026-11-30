@@ -337,6 +337,7 @@ type Guard struct {
 	People *Store
 	Log    *actlog.Log
 	seq    int64
+	pend   map[string]*pending // orders waiting for the owner
 	mu     sync.Mutex
 }
 
@@ -426,13 +427,29 @@ func (g *Guard) Command(ctx context.Context, w Who, cmd model.Command, route str
 	if cmd.Action == "toggle" && cmd.Capability == model.CapSwitch {
 		on = !d.State.Bool(model.CapSwitch, "on")
 	}
-	countdown := 0
+	var dec grants.Decision
 	if !w.Owner() {
-		dec := grants.Check(w.Person.Grants, grants.Request{User: user, Role: role, Device: d.ID, Room: room,
+		dec = grants.Check(w.Person.Grants, grants.Request{User: user, Role: role, Device: d.ID, Room: room,
 			Capability: cmd.Capability, Action: cmd.Action, Time: time.Now()}, nil)
 		if !dec.OK {
 			return done(fmt.Errorf("%s can't do that: %s", w.Person.Name, dec.Reason), 0)
 		}
+		// the hub (or another phone) carries it out: a relay, which the owner may restrict
+		switch dec.Grant.RelayMode() {
+		case grants.RelayDeny:
+			return done(fmt.Errorf("%s can use %s only from its own Wi-Fi: the owner doesn't let the hub pass on %s's orders", w.Person.Name, d.Name, w.Person.Name), 0)
+		case grants.RelayAsk:
+			return g.ask(w, d, cmd, route, func(ctx context.Context) error { return g.carryOut(ctx, w, d, cmd, dec, on, done) }, done)
+		}
+	}
+	return g.carryOut(ctx, w, d, cmd, dec, on, done)
+}
+
+// carryOut checks the time left and runs an order that passed its checks.
+func (g *Guard) carryOut(ctx context.Context, w Who, d model.Device, cmd model.Command, dec grants.Decision, on bool, done func(error, int) error) error {
+	user := cmd.UserID
+	countdown := 0
+	if !w.Owner() {
 		if on {
 			left := time.Duration(0)
 			if dec.Quota != nil {

@@ -44,10 +44,31 @@ type Grant struct {
 	Limits  struct {
 		MaxOnMin int `json:"max_on_min,omitempty"`
 	} `json:"limits,omitempty"`
-	Quota   *Quota `json:"quota,omitempty"`
-	Direct  bool   `json:"direct,omitempty"`
+	Quota  *Quota `json:"quota,omitempty"`
+	Direct bool   `json:"direct,omitempty"`
+	// Relay: may the hub (or another phone near the device) carry out this
+	// person's orders when their phone isn't on the device's network?
+	// "allow" (also ""), "ask" (the owner approves each order) or "deny"
+	// (only directly, on the device's own Wi-Fi).
+	Relay   string `json:"relay,omitempty"`
 	Expires int64  `json:"expires"`
 	Serial  int64  `json:"serial"`
+}
+
+// Relay modes.
+const (
+	RelayAllow = "allow"
+	RelayAsk   = "ask"
+	RelayDeny  = "deny"
+)
+
+// RelayMode is a grant's relay mode ("" means allow: grants made before 0.18).
+func (g *Grant) RelayMode() string {
+	switch g.Relay {
+	case RelayAsk, RelayDeny:
+		return g.Relay
+	}
+	return RelayAllow
 }
 
 // Request is one thing someone wants to do.

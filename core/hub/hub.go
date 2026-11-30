@@ -33,7 +33,7 @@ import (
 )
 
 // Version of the core.
-const Version = "0.17.0"
+const Version = "0.18.0"
 
 // Options configure a hub.
 type Options struct {
@@ -755,6 +755,9 @@ func (h *Hub) publish(e model.Event) {
 func (h *Hub) Notify(typ string) {
 	h.publish(model.Event{Type: typ, Time: time.Now()})
 }
+
+// Emit publishes an event made outside the hub (approvals).
+func (h *Hub) Emit(e model.Event) { h.publish(e) }
 
 func (h *Hub) publishDevice(id string) {
 	if d, ok := h.Device(id); ok {

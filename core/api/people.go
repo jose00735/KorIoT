@@ -289,6 +289,33 @@ func (s *Server) peopleRoutes(m *http.ServeMux) {
 		writeJSON(w, map[string]any{"code": in.Code, "link": link, "expires": in.Expires,
 			"qr": "data:image/png;base64," + base64.StdEncoding.EncodeToString(png), "addr_missing": s.JoinAddr == nil || s.JoinAddr() == ""})
 	})
+	// orders waiting for the owner (relay mode "ask")
+	m.HandleFunc("GET /approvals", func(w http.ResponseWriter, r *http.Request) {
+		if s.Guard == nil {
+			writeJSON(w, []people.Approval{})
+			return
+		}
+		writeJSON(w, s.Guard.Approvals())
+	})
+	m.HandleFunc("POST /approvals/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Allow bool `json:"allow"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		if s.Guard == nil {
+			fail(w, http.StatusConflict, errors.New("nothing is waiting"))
+			return
+		}
+		a, err := s.Guard.Decide(r.PathValue("id"), b.Allow)
+		if err != nil {
+			fail(w, http.StatusConflict, err)
+			return
+		}
+		writeJSON(w, a)
+	})
 	m.HandleFunc("PUT /people/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var b struct {
 			Name   *string         `json:"name"`

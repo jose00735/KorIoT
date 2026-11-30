@@ -120,6 +120,7 @@ func (b *HubBus) Start() error {
 	b.startHosting()
 	b.startRelays()
 	go b.apiSetup()
+	go b.directLoop()
 	return nil
 }
 
@@ -282,7 +283,7 @@ func (b *HubBus) login(user, pass string) (string, bool, func(string) bool, func
 		return who.Phone != nil && who.Phone.ID != "" && strings.HasPrefix(t, b.hostPrefix(who.Phone.ID))
 	}
 	read := func(t string) bool {
-		if t == b.prefix()+"hub/status" || ownHost(t) {
+		if t == b.prefix()+"hub/status" || t == b.prefix()+"direct" || ownHost(t) {
 			return true
 		}
 		d, kind := devOf(t)
@@ -373,6 +374,10 @@ func (b *HubBus) watch() {
 			if !ok {
 				return
 			}
+			if e.Type == model.EvPeople || e.Type == "config" { // who may act directly, and with which keys
+				b.publishDirect()
+				continue
+			}
 			if e.Type != model.EvDeviceState {
 				continue
 			}
@@ -412,6 +417,7 @@ func (b *HubBus) startRelays() {
 			b.mu.Unlock()
 			if on && !was { // a (re)connected relay gets what phones away from home need
 				go b.announceAll()
+				go b.publishDirect()
 			}
 		}
 		// relay → home: open, drop our own echoes, deliver locally
