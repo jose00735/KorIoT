@@ -100,6 +100,7 @@ func (a *Agent) add(c *Client, name string) {
 	}
 	c.Subscribe(a.prefix()+"config", a.onConfig)
 	c.Subscribe(a.prefix()+"direct", a.onDirect)
+	c.Subscribe(a.prefix()+"appkeys/res", a.onKeysRes)
 	c.Subscribe(a.prefix()+"dev/+/write", a.onWrite)
 	c.Start()
 	a.mu.Lock()

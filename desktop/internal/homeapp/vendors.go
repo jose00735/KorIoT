@@ -484,7 +484,7 @@ func (m *Manager) appKeys(id string) (json.RawMessage, error) {
 	s := m.loadVendor(v.ID)
 	if s.Profile == nil {
 		if m.importKeys(v, &s) != nil {
-			return nil, fmt.Errorf("this PC doesn't have %s's keys yet: read them once in KorIoT on the PC (Action › Import from %s…)", v.Name, v.Name)
+			return nil, fmt.Errorf("%s doesn't have %s's app keys yet", localName(), v.Name)
 		}
 		m.saveVendor(v.ID, s)
 	}
@@ -492,42 +492,79 @@ func (m *Manager) appKeys(id string) (json.RawMessage, error) {
 	return b, err
 }
 
-// pcRemote is the PC this phone is paired with as the owner's phone.
-func (m *Manager) pcRemote() (Remote, bool) {
+// keyHubs are the hubs this phone is paired with as the owner's phone, the
+// active one first: any of them may have a vendor's app keys.
+func (m *Manager) keyHubs() []Remote {
 	ds := m.snapshot()
-	var found Remote
-	ok := false
+	var out []Remote
 	for _, r := range ds.Remotes {
 		if r.Member {
 			continue
 		}
-		if !ok || r.ID == ds.Active {
-			found, ok = r, true
+		if r.ID == ds.Active {
+			out = append([]Remote{r}, out...)
+		} else {
+			out = append(out, r)
 		}
 	}
-	return found, ok
+	return out
 }
 
-// keysFromPC copies a vendor's app keys from the PC hub (phones have no Lab).
+func (m *Manager) pcRemote() (Remote, bool) {
+	hs := m.keyHubs()
+	if len(hs) == 0 {
+		return Remote{}, false
+	}
+	return hs[0], true
+}
+
+// keysFromPC copies a vendor's app keys from a hub that has them: over the
+// local network, or over the message bus (the relays) when the phone is away.
 func (m *Manager) keysFromPC(ctx context.Context, v vendorDef) error {
-	pc, ok := m.pcRemote()
-	if !ok {
-		return fmt.Errorf("this phone isn't paired with KorIoT on your PC: pair it in Hubs, and the phone gets %s's keys from the PC", v.Name)
+	hubs := m.keyHubs()
+	if len(hubs) == 0 {
+		return fmt.Errorf("this phone isn't paired with a hub that has %s's app keys: pair it in Hubs", v.Name)
 	}
 	var p tuya.Profile
-	c, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if err := remoteCall(c, pc, "GET", "/appkeys/"+v.ID, nil, &p); err != nil {
-		return fmt.Errorf("couldn't get %s's keys from %s: %w", v.Name, pc.Name, err)
+	var errs []string
+	got := false
+	for _, h := range hubs {
+		c, cancel := context.WithTimeout(ctx, 6*time.Second)
+		err := remoteCall(c, h, "GET", "/appkeys/"+v.ID, nil, &p)
+		cancel()
+		if err == nil {
+			got = true
+			m.log("ok", fmt.Sprintf("%s: app keys from %s (local network)", v.Name, h.Name))
+			break
+		}
+		errs = append(errs, h.Name+": "+err.Error())
+		m.mu.Lock()
+		a, aFor := m.agent, m.agentFor
+		m.mu.Unlock()
+		if a != nil && aFor == h.ID {
+			c, cancel := context.WithTimeout(ctx, 15*time.Second)
+			raw, err := a.AppKeys(c, v.ID)
+			cancel()
+			if err == nil && json.Unmarshal(raw, &p) == nil {
+				got = true
+				m.log("ok", fmt.Sprintf("%s: app keys from %s (message bus)", v.Name, h.Name))
+				break
+			}
+			if err != nil {
+				errs = append(errs, h.Name+" (bus): "+err.Error())
+			}
+		}
+	}
+	if !got {
+		return fmt.Errorf("couldn't get %s's app keys: %s", v.Name, strings.Join(errs, "; "))
 	}
 	if p.Package != v.Package {
-		return fmt.Errorf("%s sent keys for another app (%s)", pc.Name, p.Package)
+		return fmt.Errorf("the hub sent keys for another app (%s)", p.Package)
 	}
 	s := m.loadVendor(v.ID)
 	s.Profile = &p
 	if err := m.saveVendor(v.ID, s); err != nil {
 		return err
 	}
-	m.log("ok", fmt.Sprintf("%s: app keys copied from %s", v.Name, pc.Name))
 	return nil
 }

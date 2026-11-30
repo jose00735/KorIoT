@@ -949,4 +949,4 @@ function settingsDialog() {
     });
 }
 
-boot().catch((e) => { document.body.innerHTML = `<p style="padding:20px;font:13px sans-serif;color:#fff">KorIoT Lab could not load: ${esc(e.message)}</p>`; });
+boot().catch((e) => { document.body.innerHTML = `<p style="padding:20px;font:13px sans-serif;color:#fff">KorIoT could not load: ${esc(e.message)}</p>`; });

@@ -86,7 +86,7 @@ func (m *Manager) Share(on bool) (ShareView, error) {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", http.StripPrefix("/api", m.apiServer(m.st.ShareToken).Handler()))
 	// the message bus: phones at home connect to it (MQTT, port 1883)
-	nb := &bus.HubBus{H: m.Local, People: m.people, Guard: m.guard, Token: m.st.ShareToken, Dir: m.hubDir}
+	nb := &bus.HubBus{H: m.Local, People: m.people, Guard: m.guard, Token: m.st.ShareToken, Dir: m.hubDir, AppKeys: m.appKeys}
 	if err := nb.Start(); err != nil {
 		m.log("warn", "the message bus couldn't start: "+err.Error())
 	} else {

@@ -764,13 +764,12 @@ const Home = (() => {
         const err = (e) => { busy(false); const p = $("#vs-err", dl); if (p) p.textContent = cap(e.message); else note.textContent = cap(e.message); };
 
         const keysStep = () => {
-          if (v.no_lab) { // a phone running the home: the PC hub has the keys
+          if (v.no_lab) { // a phone running the home: a hub that has the keys gives them
             btns.innerHTML = v.from_pc ? `<button class="btn primary" id="vs-read">Get the Keys from ${esc(v.from_pc)}</button>` : "";
             body.innerHTML = v.from_pc
-              ? `<p>KorIoT signs in to ${esc(v.name)}'s cloud the same way the ${esc(v.name)} app does, with the app's own keys. KorIoT on your PC (<b>${esc(v.from_pc)}</b>) keeps them; this phone copies them from it.</p>
-                 <p class="muted">If the PC doesn't have them yet, open KorIoT on the PC, choose Action › Import from ${esc(v.name)}… and follow the steps there once.</p><p class="t-err" id="vs-err"></p>`
-              : `<p>KorIoT signs in to ${esc(v.name)}'s cloud with the ${esc(v.name)} app's own keys, which KorIoT on your PC keeps.</p>
-                 <p>Pair this phone with KorIoT on your PC in <b>Hubs</b>, then come back: the phone copies the keys from the PC.</p><p class="t-err" id="vs-err"></p>`;
+              ? `<p>KorIoT signs in to ${esc(v.name)}'s cloud the same way the ${esc(v.name)} app does, with the app's own keys. This phone gets them from your hub <b>${esc(v.from_pc)}</b>, over the Wi-Fi or, when you're away, over the message bus.</p><p class="t-err" id="vs-err"></p>`
+              : `<p>KorIoT signs in to ${esc(v.name)}'s cloud with the ${esc(v.name)} app's own keys, which this phone gets from a hub that has them.</p>
+                 <p>Pair this phone with that hub in <b>Hubs</b>, then come back.</p><p class="t-err" id="vs-err"></p>`;
             const rd = $("#vs-read", dl);
             if (rd) rd.onclick = () => {
               busy(true, `Getting ${v.name}'s keys from ${v.from_pc}…`);
@@ -1160,7 +1159,7 @@ const Home = (() => {
     // diagnostics: the verbose streams (phones also open them with Volume up, down, up)
     h += `<div class="group-title">Diagnostics</div>
       <p class="muted">Verbose records in detail what this ${phone ? "phone" : "PC"} does: the message bus, its own decisions and its link with the hub. Open a stream to watch it live, or download all three as a zip.</p>
-      <div class="menu vb-menu"><button class="btn menu-btn" aria-haspopup="true">Verbose ${icon("caret", "caret-ic")}</button>
+      <div class="menu vb-menu"><button class="btn menu-btn" aria-haspopup="true">Verbose ${icon("caret", "ic caret")}</button>
         <div class="menu-pop" role="menu">${Verbose.streams.map(([id, name]) => `<button role="menuitem" data-act="verbose:${id}">${name}…</button>`).join("")}
           <hr><button role="menuitem" data-act="verbose:on">Turn Recording On</button><button role="menuitem" data-act="verbose:off">Turn Recording Off</button>
           <hr><button role="menuitem" data-act="verbose:zip">Download All (.zip)</button></div></div>`;

@@ -20,7 +20,7 @@ import (
 	"github.com/jose00735/koriot/desktop/internal/web"
 )
 
-var version = "0.20.0"
+var version = "0.20.1"
 
 func main() {
 	browser := flag.Bool("browser", false, "serve the UI and print its URL instead of opening a window")

@@ -59,6 +59,8 @@ type HubBus struct {
 	Guard  *people.Guard
 	Token  string // the owner's hub token
 	Dir    string
+	// AppKeys gives vendor app keys to the owner's devices (see appkeys.go).
+	AppKeys func(vendor string) (json.RawMessage, error)
 
 	mu       sync.Mutex
 	set      Settings

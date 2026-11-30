@@ -113,6 +113,7 @@ window.KOR_ES = {
   "Verbose recording on": "Registro detallado encendido", "Verbose recording off": "Registro detallado apagado",
   "A phone that joins a home it was invited to stays a family member's phone.": "Un teléfono que se une a un hogar por invitación queda como teléfono de un miembro de la familia.",
   "The home's hub is not answering.": "El hub del hogar no responde.", "The devices come back here when the hub answers again.": "Los dispositivos vuelven a aparecer aquí cuando el hub responda de nuevo.",
+  "It controls your devices, keeps the energy history and runs the automations.": "Controla tus dispositivos, guarda el historial de energía y ejecuta las rutinas.",
   "just now": "justo ahora", "It was last seen on the Wi-Fi": "Se vio por última vez en el Wi-Fi", "It didn't answer on": "No respondió en",
   "This phone is on": "Este teléfono está en", "It isn't on the network this phone is on.": "No está en la red de este teléfono.", "mobile data": "datos móviles", "an unknown network": "una red desconocida",
 };

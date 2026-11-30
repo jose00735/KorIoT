@@ -365,6 +365,11 @@ func (b *HubBus) onHost(m Message) {
 		return
 	}
 	switch {
+	case len(parts) == 3 && parts[1] == "appkeys" && parts[2] == "req":
+		var q keysReq
+		if o, err := OpenHost(k, m.Payload, &q); err == nil && o == host {
+			go b.onKeysReq(host, q)
+		}
 	case len(parts) == 3 && parts[1] == "direct" && parts[2] == "done":
 		var d DirectDone
 		if o, err := OpenHost(k, m.Payload, &d); err == nil && o == host {

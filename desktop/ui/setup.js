@@ -48,7 +48,7 @@ window.SetupAssistant = (() => {
       next: async () => { if (A.share) await dapi("/hubs/share", { on: true }).catch(() => {}); return "done"; },
     },
     "hub-home": {
-      icon: "home", title: "This phone runs your home", sub: "It controls your devices and keeps the energy history. Everything but the Lab, which lives on the PC.",
+      icon: "home", title: "This phone runs your home", sub: "It controls your devices, keeps the energy history and runs the automations.",
       body: () => names(),
       bind: bindNames,
       ready: () => A.name.trim() && A.home.trim(),
