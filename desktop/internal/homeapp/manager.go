@@ -92,6 +92,8 @@ type Manager struct {
 	hostMu   sync.Mutex        // one hostStep at a time
 	agent    *bus.Agent        // this phone reaching devices for the active hub
 	agentFor string
+	hostAt   time.Time // when the running agent last checked its hosting with the hub
+	hostHave []byte    // what it got then (relays, port, key)
 	ringMu   sync.Mutex
 	ring     []string // recent log lines, for log captures
 }

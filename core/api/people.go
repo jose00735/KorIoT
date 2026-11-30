@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jose00735/koriot/core/bus"
 	"github.com/jose00735/koriot/core/grants"
@@ -177,7 +178,14 @@ func (s *Server) peopleRoutes(m *http.ServeMux) {
 			fail(w, http.StatusBadRequest, errors.New("which phone?"))
 			return
 		}
-		writeJSON(w, s.Bus().HostingFor(host))
+		if who.Owner() {
+			writeJSON(w, s.Bus().HostingFor(host)) // the owner's own phones: the hub's relay login
+			return
+		}
+		// a family phone: its own relay logins, never the hub's
+		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+		defer cancel()
+		writeJSON(w, s.Bus().HostingForPhone(ctx, host))
 	})
 	// what the phones near devices report (owner)
 	m.HandleFunc("GET /nearby", func(w http.ResponseWriter, r *http.Request) {
@@ -305,6 +313,9 @@ func (s *Server) peopleRoutes(m *http.ServeMux) {
 			return
 		}
 		s.H.Notify(model.EvPeople)
+		if s.Bus != nil && s.Bus() != nil {
+			s.Bus().Reconcile() // their phones' relay logins are deleted
+		}
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 	m.HandleFunc("POST /people/{id}/end-sessions", func(w http.ResponseWriter, r *http.Request) {
@@ -315,6 +326,9 @@ func (s *Server) peopleRoutes(m *http.ServeMux) {
 			return
 		}
 		s.H.Notify(model.EvPeople)
+		if s.Bus != nil && s.Bus() != nil {
+			s.Bus().Reconcile() // their phones' relay logins are deleted
+		}
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 }

@@ -1174,9 +1174,15 @@ const Home = (() => {
       <div class="pi-btns"><button class="btn primary" id="rl-guide">Set Up a Relay Step by Step…</button></div>`;
     if (!b.running) return h + `<p class="muted">Turn on <b>Let Phones Connect</b> above to start the bus.</p>`;
     h += `<p class="muted small">Bus on port ${esc(st.port)} · ${st.clients} ${st.clients === 1 ? "phone" : "phones"} connected · home key ${esc(st.site_kid || "")}</p>`;
-    h += st.relays.length ? `<table class="list"><thead><tr><th>Relay</th><th>User</th><th style="width:110px">Status</th><th style="width:90px"></th></tr></thead><tbody>
+    const fam = (r) => !r.api ? `<span class="t-err">not shared</span><br><span class="muted small">add the relay's API key so each family phone gets its own login</span>`
+      : r.api.error ? `<span class="t-err">${esc(cap(r.api.error))}</span>`
+      : r.api.ok ? `${icon("check", "status-ic")} own login per phone${r.api.phones ? ` · ${r.api.phones}` : ""}`
+      : `<span class="muted">checking the API key…</span>`;
+    h += st.relays.length ? `<table class="list"><thead><tr><th>Relay</th><th>Hub login</th><th style="width:110px">Status</th><th>Family phones</th><th style="width:170px"></th></tr></thead><tbody>
       ${st.relays.map((r, i) => `<tr><td>${esc(r.addr)}</td><td>${esc(r.user || "")}</td><td>${r.connected ? `<span class="state-dot on"></span> connected` : `<span class="state-dot off"></span> not connected`}</td>
-        <td class="row-btns"><button class="btn" data-rl-rm="${i}">Remove</button></td></tr>`).join("")}</tbody></table>` : "";
+        <td>${fam(r)}</td>
+        <td class="row-btns"><button class="btn" data-rl-api="${i}">API Key…</button><button class="btn" data-rl-rm="${i}">Remove</button></td></tr>`).join("")}</tbody></table>
+      <p class="muted small">The hub's login stays on the hub. With the relay's API key, KorIoT makes a login for each family phone that can only use that phone's own topics, and deletes it when you remove the person or end the phone's sessions.</p>` : "";
     h += `<div class="form-grid relay-form"><label class="field"><span>Address</span><input class="input" id="rl-addr" placeholder="tls://xxxxxx.ala.eu-central-1.emqxsl.com:8883" spellcheck="false"></label>
         <label class="field"><span>User</span><input class="input" id="rl-user" spellcheck="false" autocomplete="off"></label>
         <label class="field"><span>Password</span><input class="input" id="rl-pass" type="password" autocomplete="new-password"></label></div>
@@ -1186,7 +1192,7 @@ const Home = (() => {
 
   function bindRelays(el) {
     const g = $("#rl-guide", el); if (g) g.onclick = () => window.RelayGuide && RelayGuide.open();
-    const cur = () => ((H.bus && H.bus.state && H.bus.state.relays) || []).map((r) => ({ addr: r.addr, user: r.user || "" }));
+    const cur = () => ((H.bus && H.bus.state && H.bus.state.relays) || []).map((r) => ({ addr: r.addr, user: r.user || "", ...(r.api ? { api: { url: r.api.url, app_id: r.api.app_id } } : {}) }));
     const save = (rs) => act(async () => { const st = await hapi("/bus/relays", rs, "PUT"); H.bus = { running: true, state: st }; renderHubs(); }, "The relays couldn't be saved.");
     const add = $("#rl-add", el);
     if (add) add.onclick = () => {
@@ -1195,6 +1201,34 @@ const Home = (() => {
       save([...cur(), { addr, user: $("#rl-user", el).value.trim(), pass: $("#rl-pass", el).value }]);
     };
     $$("[data-rl-rm]", el).forEach((b) => (b.onclick = () => { if (!confirmInline(b, "Remove It")) return; const rs = cur(); rs.splice(+b.dataset.rlRm, 1); save(rs); }));
+    $$("[data-rl-api]", el).forEach((b) => (b.onclick = () => relayAPI(+b.dataset.rlApi, cur, save)));
+  }
+
+  // A relay's management API key: the hub makes and deletes family phones' logins with it.
+  function relayAPI(i, cur, save) {
+    const rs = cur(), r = rs[i], a = r.api || {};
+    localDialog(sheet("cloud", `API key for ${r.addr.replace(/^tls:\/\//, "")}`,
+      `<p>With the relay's API key the hub gives each family phone its own login, allowed only that phone's topics, and deletes it when the phone leaves. The first time, it also gives its own login (<code>${esc(r.user || "")}</code>) a new password that only the hub knows.</p>
+       <p class="muted small">EMQX: the deployment's Overview › API key section (Deployment API Key / + New API Key). The secret is shown only once.</p>
+       <div class="form-grid"><label class="field wide"><span>API endpoint</span><input class="input" id="ra-url" value="${esc(a.url || "")}" placeholder="https://xxxx.ala.eu-central-1.emqxsl.com:8443/api/v5" spellcheck="false" autocomplete="off"></label>
+       <label class="field"><span>App ID</span><input class="input" id="ra-id" value="${esc(a.app_id || "")}" spellcheck="false" autocomplete="off"></label>
+       <label class="field"><span>App Secret</span><input class="input" id="ra-sec" type="password" placeholder="${a.app_id ? "unchanged" : ""}" autocomplete="new-password"></label></div>`,
+      `${r.api ? `<button class="btn left" id="ra-rm">Remove Key</button>` : ""}<button class="btn" id="ra-cancel">Cancel</button><button class="btn primary" id="ra-save">Save</button>`, "hform wide"),
+      (d, close) => {
+        $("#ra-cancel", d).onclick = close;
+        const rm = $("#ra-rm", d);
+        if (rm) rm.onclick = () => { if (!confirmInline(rm, "Remove It")) return; delete rs[i].api; close(); save(rs); };
+        $("#ra-save", d).onclick = () => {
+          const url = $("#ra-url", d).value.trim(), id = $("#ra-id", d).value.trim(), sec = $("#ra-sec", d).value;
+          if (!url) return $("#ra-url", d).focus();
+          if (!id) return $("#ra-id", d).focus();
+          if (!sec && !(a.app_id === id && a.url)) return $("#ra-sec", d).focus();
+          rs[i].api = { url, app_id: id, secret: sec };
+          close(); save(rs);
+          setTimeout(() => window.Home && Home.go("hubs"), 3000); // the hub checks the key in the background
+        };
+        setTimeout(() => $("#ra-url", d).focus(), 50);
+      });
   }
 
   async function saveRemote(el) {

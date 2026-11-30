@@ -55,31 +55,66 @@ func (m *Manager) hostStep() {
 		}
 		return
 	}
-	if cur != nil && curFor == rem.ID {
-		return
-	}
-	if cur != nil {
-		m.stopAgent()
-	}
 	hostID := rem.PhoneID
 	if !rem.Member || hostID == "" {
 		hostID = ds.LocalID // the owner's phone hosts under its own hub id
 	}
 	path := filepath.Join(m.dir, "hosting-"+safeName.ReplaceAllString(rem.ID, "_")+".json")
-	var hs bus.Hosting
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	err := remoteCall(ctx, rem, "GET", "/hosting?host="+hostID, nil, &hs)
-	cancel()
-	if err == nil {
-		data, _ := json.Marshal(hs)
+	fetch := func() (bus.Hosting, []byte, error) {
+		var hs bus.Hosting
+		// a family phone's first call can take a few seconds: the hub makes its relay logins
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		err := remoteCall(ctx, rem, "GET", "/hosting?host="+hostID, nil, &hs)
+		data, _ := json.Marshal(bus.Hosting{Host: hs.Host, Home: hs.Home, Key: hs.Key, Relays: hs.Relays, Port: hs.Port})
+		return hs, data, err
+	}
+	if cur != nil && curFor == rem.ID {
+		// running: every few minutes ask the hub again, and start over when
+		// the relays, their logins, the bus port or the key changed
+		m.mu.Lock()
+		due := time.Since(m.hostAt) >= 5*time.Minute
+		m.mu.Unlock()
+		if !due {
+			return
+		}
+		hs, data, err := fetch()
+		m.mu.Lock()
+		m.hostAt = time.Now()
+		same := string(data) == string(m.hostHave)
+		m.mu.Unlock()
+		if err != nil || same {
+			return
+		}
 		os.WriteFile(path, data, 0o600)
-	} else if data, rerr := os.ReadFile(path); rerr == nil { // away from home: what we got last time
-		json.Unmarshal(data, &hs)
+		m.stopAgent()
+		m.startAgent(rem, hs, data)
+		m.log("info", "the hub's relays changed: this phone reconnected with the new ones")
+		return
+	}
+	if cur != nil {
+		m.stopAgent()
+	}
+	hs, data, err := fetch()
+	if err == nil {
+		os.WriteFile(path, data, 0o600)
+	} else if saved, rerr := os.ReadFile(path); rerr == nil { // away from home: what we got last time
+		json.Unmarshal(saved, &hs)
+		data = saved
 	} else {
 		return
 	}
+	for _, n := range hs.Notes {
+		m.log("warn", "relay: "+n)
+	}
+	if m.startAgent(rem, hs, data) {
+		m.log("info", "this phone reports its nearby devices to "+rem.Name)
+	}
+}
+
+func (m *Manager) startAgent(rem Remote, hs bus.Hosting, have []byte) bool {
 	if len(hs.Key.Key) == 0 {
-		return
+		return false
 	}
 	lan := ""
 	if h, _, err := net.SplitHostPort(rem.Addr); err == nil && hs.Port > 0 {
@@ -94,8 +129,9 @@ func (m *Manager) hostStep() {
 	a.Start()
 	m.mu.Lock()
 	m.agent, m.agentFor = a, rem.ID
+	m.hostAt, m.hostHave = time.Now(), have
 	m.mu.Unlock()
-	m.log("info", "this phone reports its nearby devices to "+rem.Name)
+	return true
 }
 
 func (m *Manager) stopAgent() {

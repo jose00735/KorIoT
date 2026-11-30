@@ -4,7 +4,7 @@
 // the phones that reach devices in other houses keep in touch with the hub.
 window.RelayGuide = (() => {
   const hapi = (p, body, method) => api("/api/home" + p, body, method);
-  const G = { provider: "emqx", step: 0, addr: "", user: "koriot-hub", pass: "" };
+  const G = { provider: "emqx", step: 0, addr: "", user: "koriot-hub", pass: "", apiUrl: "", appId: "", secret: "" };
   const link = (url, label) => `<a href="#" data-url="${esc(url)}">${esc(label)}</a>`;
   const genPass = () => {
     const a = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
@@ -32,10 +32,16 @@ window.RelayGuide = (() => {
             <li>Click <b>Add</b>.</li>
             <li>Username: <code>${esc(G.user)}</code>. Password: the one below (copy it).</li>
             <li>Click <b>Confirm</b>.</li></ol>
-            ${passBox()}<p class="muted">KorIoT gives this login to your phones and family phones itself, sealed: nobody has to type it again.</p>`, bind: bindPass },
+            ${passBox()}<p class="muted">This login is the hub's alone. Family phones get their own logins, made by the hub with the API key (two steps ahead).</p>`, bind: bindPass },
         { title: "Copy the address", body: () => `<ol><li>In the deployment's <b>Overview</b>, find <b>Connection Information</b>.</li>
             <li>Copy the <b>Address</b> (it ends in <code>.emqxsl.com</code>) and paste it here. The port is <b>8883</b> (MQTT over TLS).</li></ol>
             ${fields("xxxxxx.ala.eu-central-1.emqxsl.com")}`, bind: bindFields, ready: () => G.addr && G.pass },
+        { title: "Let the hub make family logins", body: () => `<p>Each family phone gets its own login, allowed only its own topics, and the hub deletes it when you remove that person. For that the hub needs the deployment's <b>API key</b>:</p>
+            <ol><li>In the deployment's <b>Overview</b>, find the API key section (<b>Deployment API Key</b>; older consoles say <b>Create Application</b>).</li>
+            <li>Click <b>+ New API Key</b> and confirm. EMQX shows an <b>App ID</b> and an <b>App Secret</b>: the secret is shown only once, so paste it here now.</li>
+            <li>Copy the <b>API endpoint</b> from the same section (it ends in <code>/api/v5</code>).</li></ol>
+            ${apiFields()}
+            <p class="muted">Then the hub also gives <code>${esc(G.user)}</code> a new password only it knows. You can leave this empty and add the key later (Hubs › Relays › API Key…): until then family phones don't use this relay.</p>`, bind: bindAPI },
         { title: "Connect", connect: true },
       ],
     },
@@ -85,6 +91,18 @@ window.RelayGuide = (() => {
     a.oninput = u.oninput = p.oninput = up;
     setTimeout(() => a.focus(), 50);
   }
+  function apiFields() {
+    return `<div class="form-grid"><label class="field wide"><span>API endpoint</span><input class="input" id="rg-api" value="${esc(G.apiUrl)}" placeholder="https://xxxxxx.ala.eu-central-1.emqxsl.com:8443/api/v5" spellcheck="false" autocomplete="off"></label>
+      <label class="field"><span>App ID</span><input class="input" id="rg-appid" value="${esc(G.appId)}" spellcheck="false" autocomplete="off"></label>
+      <label class="field"><span>App Secret</span><input class="input" id="rg-sec" type="password" value="${esc(G.secret)}" autocomplete="new-password"></label></div>`;
+  }
+  function bindAPI(el) {
+    const u = $("#rg-api", el), i = $("#rg-appid", el), x = $("#rg-sec", el);
+    if (!G.apiUrl && G.addr) u.placeholder = `https://${G.addr.replace(/^.*:\/\//, "").replace(/:.*$/, "")}:8443/api/v5`;
+    const up = () => { G.apiUrl = u.value.trim(); G.appId = i.value.trim(); G.secret = x.value; foot(); };
+    u.oninput = i.oninput = x.oninput = up;
+  }
+  const hasAPI = () => G.provider === "emqx" && G.apiUrl && G.appId && G.secret;
   // "host", "host:port", "tls://host:port", "mqtts://…" → tls://host:8883
   function normalize(addr) {
     let a = addr.trim().replace(/^(mqtts?|ssl|tls|wss?):\/\//i, "").replace(/\/.*$/, "");
@@ -115,6 +133,7 @@ window.RelayGuide = (() => {
     const nx = $("#rg-next", dl);
     nx.textContent = st.connect ? "Done" : G.step === steps().length - 2 ? "Connect" : "Next";
     nx.disabled = st.ready ? !st.ready() : false;
+    if (st.bind === bindAPI) { const some = G.apiUrl || G.appId || G.secret; nx.disabled = !!some && !hasAPI(); if (!some) nx.textContent = "Skip and Connect"; }
   }
 
   async function connect() {
@@ -124,20 +143,26 @@ window.RelayGuide = (() => {
       const cur = await hapi("/bus");
       if (!cur.running) throw new Error("the hub's bus is off: turn on Let Phones Connect first");
       const addr = normalize(G.addr);
-      const keep = (cur.state.relays || []).filter((r) => r.addr !== addr).map((r) => ({ addr: r.addr, user: r.user || "" }));
-      await hapi("/bus/relays", [...keep, { addr, user: G.user, pass: G.pass }], "PUT");
+      const keep = (cur.state.relays || []).filter((r) => r.addr !== addr).map((r) => ({ addr: r.addr, user: r.user || "", ...(r.api ? { api: { url: r.api.url, app_id: r.api.app_id } } : {}) }));
+      const mine = { addr, user: G.user, pass: G.pass };
+      if (hasAPI()) mine.api = { url: G.apiUrl, app_id: G.appId, secret: G.secret };
+      await hapi("/bus/relays", [...keep, mine], "PUT");
       const t0 = Date.now();
       for (;;) {
         await new Promise((r) => setTimeout(r, 1000));
         const b = await hapi("/bus");
         const me = (b.state.relays || []).find((r) => r.addr === addr);
-        if (me && me.connected) {
-          box.innerHTML = `<p class="rg-ok">${icon("check", "status-ic")} <b>Connected.</b> The hub is on the relay.</p>
-            <p>Your phones and family phones get it by themselves the next time they talk to the hub at home: when they're away, they use it. Nothing else to set up.</p>`;
+        if (me && me.connected && (!mine.api || (me.api && (me.api.ok || me.api.error)))) {
+          const fam = !mine.api ? `<p class="muted">Family phones don't use this relay until you add its API key (Hubs › Relays › API Key…). Your own phones do.</p>`
+            : me.api.error ? `<p class="t-err">The API key didn't work: ${esc(me.api.error)}. Fix it in Hubs › Relays › API Key…; the hub's own connection works meanwhile.</p>`
+            : `<p class="rg-ok">${icon("check", "status-ic")} <b>API key works.</b> The hub gave <code>${esc(G.user)}</code> a new password only it knows, and makes each family phone its own login.</p>`;
+          box.innerHTML = `<p class="rg-ok">${icon("check", "status-ic")} <b>Connected.</b> The hub is on the relay.</p>${fam}
+            <p>Phones pick it up by themselves within a few minutes the next time they reach the hub at home; away from home they use it. Nothing else to set up.</p>`;
           nx.disabled = false;
+          G.secret = "";
           return;
         }
-        if (Date.now() - t0 > 25000) throw new Error("no answer from the relay");
+        if (Date.now() - t0 > 40000) throw new Error(me && me.connected ? "the relay works, but its API didn't answer" : "no answer from the relay");
       }
     } catch (e) {
       box.innerHTML = `<p class="t-err">${esc(cap(e.message))}</p>

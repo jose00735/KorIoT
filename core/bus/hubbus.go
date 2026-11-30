@@ -35,6 +35,9 @@ type Relay struct {
 	Addr string `json:"addr"` // host:port; "tls://host:8883" for TLS
 	User string `json:"user,omitempty"`
 	Pass string `json:"pass,omitempty"`
+	// API lets the hub make a login per family phone on this relay (EMQX).
+	// Without it family phones don't get this relay at all.
+	API *RelayAPI `json:"api,omitempty"`
 }
 
 // Settings are kept in bus.json in the hub's data folder.
@@ -44,6 +47,9 @@ type Settings struct {
 	Relays []Relay          `json:"relays,omitempty"`
 	// HostKeys seal what goes to and from each phone that hosts devices.
 	HostKeys map[string]identity.SiteKey `json:"host_keys,omitempty"`
+	// PhoneLogins are the relay logins the hub made for each family phone
+	// (by host id), one per relay that has an API.
+	PhoneLogins map[string][]Relay `json:"phone_logins,omitempty"`
 }
 
 // HubBus is the bus of one hub.
@@ -64,6 +70,9 @@ type HubBus struct {
 	bridged  bool
 	nearby   map[string]Nearby
 	hostSeen map[string]time.Time
+	apiErr   map[string]string // relay addr → what its API last said ("" ok)
+	ensured  map[string]bool   // host + relay: phone login made or checked since start
+	apiMu    sync.Mutex        // one round of API work at a time
 }
 
 // LoadSettings reads (or creates) bus.json.
@@ -95,6 +104,7 @@ func (b *HubBus) Start() error {
 	b.set = LoadSettings(b.Dir)
 	b.stop = make(chan struct{})
 	b.relayOK = map[string]bool{}
+	b.apiErr, b.ensured = map[string]string{}, map[string]bool{}
 	b.broker = NewBroker(b.login)
 	if err := b.broker.Listen(net.JoinHostPort("", itoa(b.set.Port))); err != nil {
 		return err
@@ -109,6 +119,7 @@ func (b *HubBus) Start() error {
 	go b.watch()
 	b.startHosting()
 	b.startRelays()
+	go b.apiSetup()
 	return nil
 }
 
@@ -137,9 +148,19 @@ type Info struct {
 
 // RelayState is one relay's connection.
 type RelayState struct {
-	Addr      string `json:"addr"`
-	User      string `json:"user,omitempty"`
-	Connected bool   `json:"connected"`
+	Addr      string    `json:"addr"`
+	User      string    `json:"user,omitempty"`
+	Connected bool      `json:"connected"`
+	API       *APIState `json:"api,omitempty"`
+}
+
+// APIState is how a relay's API is doing (never the secret).
+type APIState struct {
+	URL    string `json:"url"`
+	AppID  string `json:"app_id"`
+	OK     bool   `json:"ok"`
+	Error  string `json:"error,omitempty"`
+	Phones int    `json:"phones"` // family phones with their own login there
 }
 
 // State reports the bus for the UI.
@@ -151,7 +172,20 @@ func (b *HubBus) State() Info {
 		out.Clients = b.broker.Clients()
 	}
 	for _, r := range b.set.Relays {
-		out.Relays = append(out.Relays, RelayState{Addr: r.Addr, User: r.User, Connected: b.relayOK[r.Addr]})
+		rs := RelayState{Addr: r.Addr, User: r.User, Connected: b.relayOK[r.Addr]}
+		if r.API != nil {
+			e, checked := b.apiErr[r.Addr]
+			st := &APIState{URL: r.API.URL, AppID: r.API.AppID, OK: checked && e == "", Error: e}
+			for _, ls := range b.set.PhoneLogins {
+				for _, l := range ls {
+					if l.Addr == r.Addr {
+						st.Phones++
+					}
+				}
+			}
+			rs.API = st
+		}
+		out.Relays = append(out.Relays, rs)
 	}
 	return out
 }
@@ -163,22 +197,53 @@ func (b *HubBus) SetRelays(rs []Relay) error {
 		c.Close()
 	}
 	b.relays = nil
-	// an empty password keeps the one already saved for that address and user
-	// (the UI never gets passwords back)
+	// an empty password or API secret keeps the one already saved (the UI
+	// never gets them back)
 	for i := range rs {
-		if rs[i].Pass != "" {
-			continue
+		if rs[i].API != nil {
+			rs[i].API.URL = NormalizeAPI(rs[i].API.URL)
+			rs[i].API.AppID = strings.TrimSpace(rs[i].API.AppID)
+			rs[i].API.Rotated = false
+			if rs[i].API.URL == "" && rs[i].API.AppID == "" {
+				rs[i].API = nil
+			}
 		}
 		for _, old := range b.set.Relays {
-			if old.Addr == rs[i].Addr && old.User == rs[i].User {
+			if old.Addr != rs[i].Addr {
+				continue
+			}
+			if rs[i].Pass == "" && old.User == rs[i].User {
 				rs[i].Pass = old.Pass
+			}
+			if rs[i].API != nil && old.API != nil && rs[i].API.AppID == old.API.AppID && rs[i].API.URL == old.API.URL {
+				if rs[i].API.Secret == "" {
+					rs[i].API.Secret = old.API.Secret
+				}
+				rs[i].API.Rotated = old.API.Rotated && rs[i].Pass == old.Pass
 			}
 		}
 	}
+	// relays that went away (or lost their API): their phone logins go too
+	var gone []Relay
+	for _, old := range b.set.Relays {
+		keep := false
+		for _, r := range rs {
+			if r.Addr == old.Addr && r.API != nil {
+				keep = true
+			}
+		}
+		if !keep && old.API != nil {
+			gone = append(gone, old)
+		}
+	}
 	b.set.Relays = rs
+	for _, g := range gone {
+		b.dropRelayLogins(g)
+	}
 	err := saveSettings(b.Dir, b.set)
 	b.mu.Unlock()
 	b.startRelays()
+	go b.apiSetup()
 	return err
 }
 

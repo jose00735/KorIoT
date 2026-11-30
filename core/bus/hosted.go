@@ -104,6 +104,8 @@ type (
 		Key    identity.SiteKey `json:"key"`
 		Relays []Relay          `json:"relays,omitempty"`
 		Port   int              `json:"port"`
+		// Notes say why a relay was left out (no API key, the API failing).
+		Notes []string `json:"notes,omitempty"`
 	}
 )
 
