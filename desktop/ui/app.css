@@ -476,3 +476,8 @@ body.shell-phone .console, body.shell-phone .cn-pane, body.shell-phone .cn-split
 body.shell-phone .console .q-follow { display: none; }
 body.shell-phone .cn-out { overflow-x: hidden; overflow-wrap: anywhere; }
 body.shell-phone .cn-title { display: flex; min-width: 0; }
+
+/* a request waiting for the owner: its own layer, above any sheet */
+.ap-layer { position: fixed; inset: 0; z-index: 120; display: flex; justify-content: center; align-items: flex-start; background: rgba(0,0,0,.18); }
+.ap-layer .sheet { position: relative; left: auto; transform: none; animation: none; margin-top: 64px; max-width: min(560px, calc(100vw - 20px)); }
+.ap-badge { margin-right: 8px; border: 1px solid #c9302c; border-radius: 9px; background: linear-gradient(#ff7a6e, #e0453a); color: #fff; font-size: 11px; padding: 1px 8px; cursor: pointer; }

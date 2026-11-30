@@ -23,3 +23,6 @@ func fatal(msg string, err error) {
 	fmt.Fprintln(os.Stderr, msg+":", err)
 	os.Exit(1)
 }
+
+// notify prints (development builds have no tray).
+func notify(title, body string) { fmt.Println("notification:", title, "—", body) }

@@ -177,36 +177,60 @@ window.People = (() => {
     if (!a || !a.id) return;
     if (a.status !== "waiting") { // answered (here or on another screen) or expired
       AP.queue = AP.queue.filter((x) => x.id !== a.id);
-      if (AP.open && AP.open.id === a.id) { AP.open.close(); AP.open = null; nextApproval(); }
+      if (AP.open && AP.open.id === a.id) AP.open.close(); else badge();
       return;
     }
     if (AP.queue.some((x) => x.id === a.id) || (AP.open && AP.open.id === a.id)) return;
     AP.queue.push(a);
     nextApproval();
+    badge();
   }
+  // Shown on its own layer, above any open sheet and in any section, so a
+  // request never waits behind another dialog.
   function nextApproval() {
-    if (AP.open || !AP.queue.length) return;
+    if (AP.open) return;
+    AP.queue = AP.queue.filter((x) => x.expires > Date.now() / 1000);
+    badge();
+    if (!AP.queue.length) return;
     const a = AP.queue.shift();
     const left = () => Math.max(0, Math.round(a.expires - Date.now() / 1000));
-    if (left() <= 0) return nextApproval();
-    localDialog(sheet("phone", `${a.name} asks to ${what(a)}`,
+    const layer = document.createElement("div");
+    layer.className = "ap-layer";
+    layer.innerHTML = sheet("phone", `${a.name} asks to ${what(a)}`,
       `<p><b>${esc(a.name)}</b>${a.phone ? ` (${esc(a.phone)})` : ""} asked the hub to do it for them: their phone isn't controlling that device itself. Their permission says to ask you each time.</p>
-       <p class="muted small" id="ap-left"></p>`,
-      `<button class="btn" id="ap-no">Deny</button><button class="btn primary" id="ap-yes">Allow</button>`, "hform"),
-      (d, close) => {
-        AP.open = { id: a.id, close };
-        const tick = () => { const n = left(); const el = $("#ap-left", d); if (el) el.textContent = n ? `Expires in ${n} s.` : "Expired."; return n; };
-        tick();
-        const iv = setInterval(() => { if (!tick()) { clearInterval(iv); done(); } }, 1000);
-        const done = () => { clearInterval(iv); if (AP.open && AP.open.id === a.id) { AP.open = null; close(); } nextApproval(); };
-        const answer = (allow) => act(async () => {
-          const r = await hapi(`/approvals/${a.id}`, { allow });
-          setStatus(allow ? (r.result ? `${a.device_name}: ${r.result}` : `Allowed: ${a.name} could ${what(a)}`) : `Denied ${a.name}'s request`);
-          done();
-        }, "The answer couldn't be sent.");
-        $("#ap-yes", d).onclick = () => answer(true);
-        $("#ap-no", d).onclick = () => answer(false);
-      });
+       <p class="muted small" id="ap-left"></p>${AP.queue.length ? `<p class="muted small">${AP.queue.length} more waiting.</p>` : ""}`,
+      `<button class="btn" id="ap-no">Deny</button><button class="btn primary" id="ap-yes">Allow</button>`, "hform");
+    document.body.appendChild(layer);
+    const close = () => { clearInterval(iv); layer.remove(); if (AP.open && AP.open.id === a.id) AP.open = null; nextApproval(); };
+    AP.open = { id: a.id, close };
+    badge();
+    const tick = () => { const n = left(); const el = $("#ap-left", layer); if (el) el.textContent = n ? `Expires in ${n} s.` : "Expired."; return n; };
+    tick();
+    const iv = setInterval(() => { if (!tick()) close(); }, 1000);
+    const answer = (allow) => act(async () => {
+      $("#ap-yes", layer).disabled = $("#ap-no", layer).disabled = true;
+      try {
+        const r = await hapi(`/approvals/${a.id}`, { allow });
+        setStatus(allow ? (r.result ? `${a.device_name}: ${r.result}` : `Allowed: ${a.name} could ${what(a)}`) : `Denied ${a.name}'s request`);
+      } finally { close(); }
+    }, "The answer couldn't be sent.");
+    $("#ap-yes", layer).onclick = () => answer(true);
+    $("#ap-no", layer).onclick = () => answer(false);
+    $("#ap-yes", layer).focus();
+  }
+  // the status bar says how many requests wait (clicking shows the next one)
+  function badge() {
+    let b = document.getElementById("ap-badge");
+    const n = AP.queue.length + (AP.open ? 1 : 0);
+    if (!n) { if (b) b.remove(); return; }
+    if (!b) {
+      b = document.createElement("button");
+      b.id = "ap-badge"; b.className = "ap-badge";
+      b.onclick = () => nextApproval();
+      const bar = document.querySelector(".status-right");
+      if (bar) bar.prepend(b); else document.body.appendChild(b);
+    }
+    b.textContent = n === 1 ? "1 request waiting" : `${n} requests waiting`;
   }
   async function loadApprovals() {
     try { (await hapi("/approvals")).forEach(approval); } catch { /* older hub, or not the owner */ }

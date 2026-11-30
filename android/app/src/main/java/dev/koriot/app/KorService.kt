@@ -54,6 +54,7 @@ class KorService : Service() {
     private var multicast: WifiManager.MulticastLock? = null
     private var wake: PowerManager.WakeLock? = null
     private var bt: BtBridge? = null
+    private val approvals by lazy { Approvals(this, PORT) { token(this) } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -61,6 +62,13 @@ class KorService : Service() {
         if (Build.VERSION.SDK_INT >= 26) {
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "KorIoT hub", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(Approvals.CHANNEL, es("Solicitudes", "Requests"), NotificationManager.IMPORTANCE_HIGH))
+        }
+        // Allow or Deny tapped on a request's notification
+        if (intent?.action == Approvals.ANSWER) {
+            val id = intent.getStringExtra("id") ?: ""
+            val allow = intent.getBooleanExtra("allow", false)
+            Thread { approvals.answer(id, allow) }.start()
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this))
@@ -81,6 +89,7 @@ class KorService : Service() {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "koriot:hub").apply { setReferenceCounted(false) }
             bt = try { BtBridge(this).apply { start() } } catch (e: Exception) { Log.w("korphone", "no Bluetooth bridge", e); null }
             thread = Thread({ supervise() }, "korphone").apply { start() }
+            approvals.start()
         }
         return START_STICKY
     }
@@ -123,6 +132,7 @@ class KorService : Service() {
 
     override fun onDestroy() {
         running = false
+        approvals.stop()
         proc?.destroy()
         bt?.stop()
         multicast?.release()
@@ -130,3 +140,7 @@ class KorService : Service() {
         super.onDestroy()
     }
 }
+
+/** Spanish when the phone is in Spanish. */
+fun es(spanish: String, english: String): String =
+    if (java.util.Locale.getDefault().language == "es") spanish else english

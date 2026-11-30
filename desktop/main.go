@@ -14,12 +14,13 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/jose00735/koriot/core/people"
 	"github.com/jose00735/koriot/desktop/internal/homeapp"
 	"github.com/jose00735/koriot/desktop/internal/labapp"
 	"github.com/jose00735/koriot/desktop/internal/web"
 )
 
-var version = "0.19.0"
+var version = "0.19.1"
 
 func main() {
 	browser := flag.Bool("browser", false, "serve the UI and print its URL instead of opening a window")
@@ -42,6 +43,11 @@ func main() {
 		fatal("KorIoT could not start its hub", err)
 	}
 	eng.AddStages(home.PiStages()...)
+	// requests waiting for the owner: a Windows notification and a blinking
+	// taskbar button, even with the window minimized
+	home.WatchApprovals(func(a people.Approval) {
+		notify(a.Name+" asks to "+homeapp.ApprovalText(a), "Open KorIoT to allow or deny it (it expires in 2 minutes).")
+	})
 	srv := web.New(eng, home, kui.FS)
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {

@@ -3,8 +3,8 @@
 # Needs Go, a JDK 17+, Gradle and the Android SDK (ANDROID_HOME).
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="${VERSION:-0.9.0}"
-CODE="${CODE:-10}"
+VERSION="${VERSION:-0.9.1}"
+CODE="${CODE:-11}"
 mkdir -p app/src/main/jniLibs/arm64-v8a
 ( cd ../desktop && GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" \
     -o ../android/app/src/main/jniLibs/arm64-v8a/libkorphone.so ./cmd/korphone )

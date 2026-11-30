@@ -60,6 +60,9 @@ var origWndProc uintptr
 // Mavericks window instead) while keeping the real window styles, so snapping,
 // the shadow, minimize/maximize animations and Windows 11 rounded corners stay.
 func framelessProc(hwnd, msg, wp, lp uintptr) uintptr {
+	if trayMessage(hwnd, msg, lp) {
+		return 0
+	}
 	if msg == wmNCCalcSize && wp != 0 {
 		if z, _, _ := procIsZoomed.Call(hwnd); z != 0 {
 			// A maximized window would overflow the screen by its invisible frame:
@@ -144,6 +147,8 @@ func openWindow(url, dataRoot string, nativeFrame bool) bool {
 		procDwmExtend.Call(hwnd, uintptr(unsafe.Pointer(&margins)))
 		procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, swpFrameChanged|swpNoMove|swpNoSize|swpNoZOrder)
 	}
+	trayStart(hwnd)
+	defer trayStop()
 	w.Navigate(url)
 	w.Run()
 	return true
