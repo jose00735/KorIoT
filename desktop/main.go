@@ -20,7 +20,7 @@ import (
 	"github.com/jose00735/koriot/desktop/internal/web"
 )
 
-var version = "0.19.1"
+var version = "0.20.0"
 
 func main() {
 	browser := flag.Bool("browser", false, "serve the UI and print its URL instead of opening a window")
@@ -28,6 +28,7 @@ func main() {
 	nativeFrame := flag.Bool("native-frame", false, "keep the Windows title bar and border (by default only the Mavericks window chrome shows)")
 	flag.Parse()
 
+	os.Setenv("KORIOT_VERSION", version)
 	paths := labapp.DefaultPaths()
 	if err := os.MkdirAll(paths.Root, 0o755); err == nil {
 		if f, err := os.OpenFile(filepath.Join(paths.Root, "koriot-lab.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {

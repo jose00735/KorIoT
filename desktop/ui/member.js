@@ -125,11 +125,27 @@ window.Member = (() => {
         const d = r.data || {};
         let who = r.person;
         try { const p = (await api("/api/home/people")).find((x) => x.id === r.person); if (p) who = p.name; } catch { /* keep the id */ }
+        const saveZip = (name, z) => {
+          const bin = atob(z), bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([bytes], { type: "application/zip" })); a.download = name;
+          document.body.appendChild(a); a.click(); a.remove();
+        };
+        if (r.zip) { // a phone's verbose streams: three files in a zip
+          localDialog(sheet("report", `Verbose logs from ${who || "a family phone"}`, `<p>${esc(new Date(r.time * 1000).toLocaleString())}: the phone's broker, internal and hub-link streams, as three files in a zip.</p><p class="muted">Saved as ${esc(r.saved)}</p>`,
+            `<button class="btn" id="lo-ok">Done</button><button class="btn primary" id="lo-zip">Save the Zip…</button>`, "hform"), (dl, close) => {
+            $("#lo-ok", dl).onclick = close;
+            $("#lo-zip", dl).onclick = () => saveZip(r.zip_name || "verbose.zip", r.zip);
+          });
+          return;
+        }
+        const vz = d.verbose ? `<div class="sub-title">Verbose streams</div>${Object.entries(d.verbose).map(([k, v]) => `<details><summary>${esc({ broker: "Broker", process: "Internal", hub: "Hub link" }[k] || k)}</summary><pre class="log-pre">${esc(v)}</pre></details>`).join("")}` : "";
         const rows = (d.entries || []).slice(-400).map((e) => `<tr><td>${esc(new Date(e.t).toLocaleTimeString())}</td><td>${esc(e.kind)}</td><td>${esc(
           e.kind === "api" ? `${e.method} ${e.path}${e.error ? " → " + e.error : ` (${e.ms} ms)`}` : e.kind === "event" ? `${e.type} ${e.device || ""}` : e.text || e.ua || "")}</td></tr>`).join("");
         localDialog(sheet("report", `Log from ${who || "a family phone"}`, `<p class="muted">${esc(new Date((d.started || 0)).toLocaleString())} – ${esc(new Date((d.stopped || 0)).toLocaleTimeString())} · ${(d.entries || []).length} entries · KorIoT ${esc((d.diag && d.diag.version) || "?")} on ${esc((d.diag && d.diag.os) || "?")}<br>Saved as ${esc(r.saved)}</p>
           <div class="log-box"><table class="list"><thead><tr><th style="width:80px">Time</th><th style="width:60px">What</th><th>Detail</th></tr></thead><tbody>${rows}</tbody></table>
-          ${d.diag && d.diag.log ? `<div class="sub-title">The phone's own log</div><pre class="log-pre">${esc(d.diag.log.join("\n"))}</pre>` : ""}</div>`,
+          ${d.diag && d.diag.log ? `<div class="sub-title">The phone's own log</div><pre class="log-pre">${esc(d.diag.log.join("\n"))}</pre>` : ""}${vz}</div>`,
           `<button class="btn primary" id="lo-ok">Done</button>`, "hform wide"), (dl, close) => { $("#lo-ok", dl).onclick = close; });
       }, "The log couldn't be opened.");
       rd.readAsDataURL(f);

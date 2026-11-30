@@ -3,6 +3,7 @@ package people
 import (
 	"context"
 	"errors"
+	"github.com/jose00735/koriot/core/verbose"
 	"time"
 
 	"github.com/jose00735/koriot/core/model"
@@ -58,6 +59,7 @@ func (g *Guard) ask(w Who, d model.Device, cmd model.Command, route string, run 
 	}
 	g.pend[a.ID] = &pending{a: a, run: run, done: done}
 	g.mu.Unlock()
+	verbose.Warnf(verbose.Process, "request %s: %s asks for %s %s.%s %v by %s: waiting for the owner (sent to every open screen)", a.ID, a.Name, a.DeviceName, a.Capability, a.Action, a.Params, route)
 	g.H.Emit(model.Event{Type: model.EvApproval, Time: now, Data: a})
 	time.AfterFunc(ApprovalWait, func() { g.finish(a.ID, "expired", errors.New("the owner didn't answer in time")) })
 	return &Pending{Approval: a}
@@ -93,6 +95,7 @@ func (g *Guard) finish(id, status string, why error) (Approval, error) {
 	delete(g.pend, id)
 	g.mu.Unlock()
 	if p == nil {
+		verbose.Warnf(verbose.Process, "request %s: answered %s, but it was already answered or expired", id, status)
 		return Approval{}, errors.New("that request was already answered or has expired")
 	}
 	a := p.a
@@ -108,6 +111,7 @@ func (g *Guard) finish(id, status string, why error) (Approval, error) {
 		p.done(why, 0)
 		a.Result = why.Error()
 	}
+	verbose.Logf(verbose.Process, "request %s (%s, %s): %s %s", a.ID, a.Name, a.DeviceName, a.Status, a.Result)
 	g.H.Emit(model.Event{Type: model.EvApproval, DeviceID: a.Device, Time: time.Now(), Data: a})
 	return a, nil
 }

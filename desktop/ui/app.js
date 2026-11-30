@@ -257,6 +257,12 @@ async function doAct(name, el) {
   if (name.startsWith("run:")) return runStages([name.slice(4)], true);
   if (name.startsWith("url:")) return openURL(name.slice(4));
   if (name.startsWith("win:")) return winCtl(name.slice(4));
+  if (name.startsWith("verbose:")) { // Hubs › Verbose
+    const v = name.slice(8);
+    if (v === "zip") return Verbose.zip();
+    if (v === "on" || v === "off") return Verbose.setRecording(v === "on");
+    return Verbose.open(v);
+  }
   switch (name) {
     case "power-on":
       try { return await api("/api/vm/on", {}); } catch (e) {

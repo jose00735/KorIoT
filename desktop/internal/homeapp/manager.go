@@ -13,6 +13,7 @@ import (
 	"github.com/jose00735/koriot/core/bus"
 	"github.com/jose00735/koriot/core/identity"
 	"github.com/jose00735/koriot/core/people"
+	"github.com/jose00735/koriot/core/verbose"
 	"io"
 	"net"
 	"net/http"
@@ -104,6 +105,7 @@ type Manager struct {
 func New(dir string, eng *labapp.Engine) (*Manager, error) {
 	m := &Manager{dir: dir, eng: eng, stop: make(chan struct{}), alive: map[string]time.Time{}, started: time.Now()}
 	m.load()
+	m.loadVerbose()
 	if m.st.LocalID == "" {
 		h, _ := os.Hostname()
 		m.st.LocalID = "pc-" + hub.Slug(h)
@@ -177,6 +179,14 @@ func (m *Manager) log(level, msg string) {
 		m.ring = m.ring[len(m.ring)-300:]
 	}
 	m.ringMu.Unlock()
+	switch level {
+	case "warn":
+		verbose.Warnf(verbose.Process, "%s", msg)
+	case "error", "err":
+		verbose.Errorf(verbose.Process, "%s", msg)
+	default:
+		verbose.Logf(verbose.Process, "%s", msg)
+	}
 	if m.eng != nil {
 		m.eng.Log("hub", level, msg)
 	}
@@ -245,8 +255,77 @@ func (m *Manager) Handler() http.Handler {
 		if m.directCommand(w, r, rem) {
 			return
 		}
-		m.proxy(rem).ServeHTTP(w, r)
+		m.proxyLogged(rem, w, r)
 	})
+}
+
+// proxyLogged passes a request to the hub and writes it to the verbose Hub
+// stream: what was asked, the answer, how long it took; for the live event
+// stream, each event that isn't a plain device update.
+func (m *Manager) proxyLogged(rem Remote, w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	rec := &linkRec{ResponseWriter: w, code: 200, events: r.URL.Path == "/events", hub: rem.Name}
+	if rec.events {
+		verbose.Logf(verbose.Hub, "live event stream to %s (%s) opening", rem.Name, rem.Addr)
+	}
+	m.proxy(rem).ServeHTTP(rec, r)
+	ms := time.Since(start).Milliseconds()
+	switch {
+	case rec.events:
+		verbose.Warnf(verbose.Hub, "live event stream to %s closed after %d s", rem.Name, ms/1000)
+	case rec.code >= 400:
+		verbose.Warnf(verbose.Hub, "%s %s → %s: %d (%d ms) %s", r.Method, r.URL.RequestURI(), rem.Name, rec.code, ms, strings.TrimSpace(string(rec.head)))
+	case r.Method != http.MethodGet:
+		verbose.Logf(verbose.Hub, "%s %s → %s: %d (%d ms) %s", r.Method, r.URL.RequestURI(), rem.Name, rec.code, ms, strings.TrimSpace(string(rec.head)))
+	default:
+		verbose.Logf(verbose.Hub, "%s %s → %s: %d (%d ms)", r.Method, r.URL.RequestURI(), rem.Name, rec.code, ms)
+	}
+}
+
+// linkRec keeps an answer's status and its first bytes (or, on the live
+// stream, notes the events that pass).
+type linkRec struct {
+	http.ResponseWriter
+	code   int
+	head   []byte
+	events bool
+	hub    string
+}
+
+func (l *linkRec) WriteHeader(c int) { l.code = c; l.ResponseWriter.WriteHeader(c) }
+
+func (l *linkRec) Write(b []byte) (int, error) {
+	if l.events {
+		for _, line := range strings.Split(string(b), "\n") {
+			if !strings.HasPrefix(line, "data: ") {
+				continue
+			}
+			var e struct {
+				Type     string `json:"type"`
+				DeviceID string `json:"device_id"`
+				Data     struct {
+					ID     string `json:"id"`
+					Status string `json:"status"`
+				} `json:"data"`
+			}
+			if json.Unmarshal([]byte(line[6:]), &e) == nil && e.Type != "device.state" && e.Type != "ping" {
+				verbose.Logf(verbose.Hub, "event from %s: %s %s %s %s", l.hub, e.Type, e.DeviceID, e.Data.ID, e.Data.Status)
+			}
+		}
+	} else if len(l.head) < 300 {
+		n := 300 - len(l.head)
+		if n > len(b) {
+			n = len(b)
+		}
+		l.head = append(l.head, b[:n]...)
+	}
+	return l.ResponseWriter.Write(b)
+}
+
+func (l *linkRec) Flush() {
+	if f, ok := l.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 func (m *Manager) proxy(rem Remote) http.Handler {
@@ -279,12 +358,15 @@ func remoteCall(ctx context.Context, rem Remote, method, path string, body io.Re
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	start := time.Now()
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
+		verbose.Warnf(verbose.Hub, "%s %s → %s: %v", method, path, rem.Name, err)
 		return err
 	}
 	defer res.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	verbose.Logf(verbose.Hub, "%s %s → %s: %d (%d ms)", method, path, rem.Name, res.StatusCode, time.Since(start).Milliseconds())
 	if res.StatusCode >= 300 {
 		var e struct{ Error string }
 		json.Unmarshal(data, &e)
@@ -562,7 +644,7 @@ func localName() string {
 
 // apiServer is this device's hub API with people, the activity log and the bus.
 func (m *Manager) apiServer(token string) *api.Server {
-	return &api.Server{H: m.Local, Token: token, People: m.people, Guard: m.guard, Log: m.alog,
+	return &api.Server{H: m.Local, Token: token, People: m.people, Guard: m.guard, Log: m.alog, AppKeys: m.appKeys,
 		JoinAddr: func() string {
 			if v := m.ShareState(); v.On {
 				return v.Addr

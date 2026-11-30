@@ -39,6 +39,8 @@ window.I18n = (() => {
     [/^(\d[\d.,]*) kWh in 24 h(.*)$/, (m) => `${m[1]} kWh en 24 h${(m[2] || "").replace("peak", "pico")}`],
     [/^You use (.+) with the devices its owner shares with you\.$/, (m) => `Usas ${m[1] === "this home" ? "esta casa" : m[1]} con los dispositivos que su dueño comparte contigo.`],
     [/^Log from (.+)$/, (m) => `Registro de ${m[1]}`],
+    [/^(\d+) lines?( · not recording)?$/, (m) => `${m[1]} línea${m[1] === "1" ? "" : "s"}${m[2] ? " · sin grabar" : ""}`],
+    [/^Saved (.+) in Downloads \(only your hub can open it\)$/, (m) => `${m[1]} guardado en Descargas (solo tu hub puede abrirlo)`],
     [/^(.+) isn't on this Wi-Fi$/, (m) => `${m[1]} no está en este Wi-Fi`],
     [/^(\d+) d ago$/, (m) => `hace ${m[1]} d`],
     [/^(.+): not allowed this time$/, (m) => `${m[1]}: no lo permitieron esta vez`],

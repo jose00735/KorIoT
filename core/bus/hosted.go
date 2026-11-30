@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jose00735/koriot/core/verbose"
 	"sort"
 	"strings"
 	"sync"
@@ -381,6 +382,7 @@ func (b *HubBus) onHost(m Message) {
 		}
 		b.nearby[host] = n
 		b.mu.Unlock()
+		verbose.Logf(verbose.Process, "%s reports %d Wi-Fi and %d Bluetooth device(s) nearby, on %s", host, len(n.WiFi), len(n.BT), n.Net.Label())
 		if n.Net.Known() { // the configured devices it found are on the phone's Wi-Fi
 			for _, f := range n.WiFi {
 				gw, _ := f["gwId"].(string)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"github.com/jose00735/koriot/core/verbose"
 	"net"
 	"reflect"
 	"strings"
@@ -340,8 +341,10 @@ func (a *Agent) Stop() {
 func (a *Agent) onDirect(m Message) {
 	var l DirectList
 	if o, err := OpenHost(a.Hosting.Key, m.Payload, &l); err != nil || o != "hub" {
+		verbose.Warnf(verbose.Process, "a direct list arrived that this phone can't open (%v)", err)
 		return
 	}
+	verbose.Logf(verbose.Process, "direct list from the hub: %d device(s), relay modes and networks included", len(l.Devices))
 	if a.OnDirect != nil {
 		a.OnDirect(l)
 	}

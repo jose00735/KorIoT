@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jose00735/koriot/core/verbose"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -30,6 +31,23 @@ type Setup struct {
 
 func (m *Manager) setupPath() string { return filepath.Join(m.dir, "setup.json") }
 
+// A phone that joined a home as a family member stays one: it can't be set
+// up as a hub, nor paired with a PC as the owner's phone. Only clearing the
+// app's data (Android: Settings › Apps › KorIoT › Storage) starts it fresh.
+func (m *Manager) lockPath() string { return filepath.Join(m.dir, "member.lock") }
+
+// MemberLocked reports whether this app is a family member's for good.
+func (m *Manager) MemberLocked() bool {
+	_, err := os.Stat(m.lockPath())
+	return err == nil
+}
+
+func (m *Manager) lockMember() {
+	os.WriteFile(m.lockPath(), []byte("joined as a family member\n"), 0o600)
+}
+
+var errMemberLocked = errors.New("this phone joined a home as a family member: it can only join homes with an invite")
+
 // SetupState reads setup.json. Existing installs without one report what
 // they already have, so the assistant can start from it.
 func (m *Manager) SetupState() map[string]any {
@@ -49,7 +67,7 @@ func (m *Manager) SetupState() map[string]any {
 		}
 	}
 	return map[string]any{"setup": s, "home": home, "devices": len(cfg.Devices), "remotes": len(ds.Remotes),
-		"member": member, "os": runtime.GOOS}
+		"member": member, "member_locked": m.MemberLocked(), "os": runtime.GOOS}
 }
 
 func (m *Manager) saveSetup(s Setup) error {
@@ -103,6 +121,10 @@ func (m *Manager) setupRoutes(mux *http.ServeMux) {
 		if s.Profile == "" {
 			s.Profile = "pc"
 		}
+		if s.Profile != "member" && m.MemberLocked() {
+			fail(w, errMemberLocked)
+			return
+		}
 		// the home's name, when this app runs the home
 		if hn := strings.TrimSpace(r.URL.Query().Get("home")); hn != "" && s.Profile != "member" {
 			if _, err := m.Local.UpdateConfig(0, "setup", func(c *store.Config) error { c.Home.Name = hn; return nil }); err != nil {
@@ -113,6 +135,9 @@ func (m *Manager) setupRoutes(mux *http.ServeMux) {
 		if err := m.saveSetup(s); err != nil {
 			fail(w, err)
 			return
+		}
+		if s.Profile == "member" {
+			m.lockMember()
 		}
 		writeJSON(w, m.SetupState())
 	})
@@ -160,7 +185,17 @@ func (m *Manager) setupRoutes(mux *http.ServeMux) {
 			fail(w, errors.New("this app isn't joined to a home whose hub can read logs: join with a new invite first"))
 			return
 		}
-		sealed, err := identity.Seal(rem.HubKey, []byte(b.Data))
+		payload := []byte(b.Data)
+		var obj map[string]any
+		if json.Unmarshal(payload, &obj) == nil && obj != nil {
+			vs := map[string]string{}
+			for _, st := range verbose.Streams {
+				vs[st] = verbose.Text(verbose.Since(st, 0))
+			}
+			obj["verbose"] = vs
+			payload, _ = json.Marshal(obj)
+		}
+		sealed, err := identity.Seal(rem.HubKey, payload)
 		if err != nil {
 			fail(w, err)
 			return
@@ -184,7 +219,7 @@ func (m *Manager) setupRoutes(mux *http.ServeMux) {
 			return
 		}
 		var f LogFile
-		if err := json.Unmarshal(raw, &f); err != nil || f.Kind != "log/1" {
+		if err := json.Unmarshal(raw, &f); err != nil || (f.Kind != "log/1" && f.Kind != "verbose/1") {
 			fail(w, errors.New("that file isn't a KorIoT log capture (.korlog)"))
 			return
 		}
@@ -207,6 +242,13 @@ func (m *Manager) setupRoutes(mux *http.ServeMux) {
 		name := safeName.ReplaceAllString(strings.TrimSuffix(filepath.Base(b.Name), ".korlog"), "_")
 		if name == "" {
 			name = "log-" + time.Now().Format("2006-01-02-1504")
+		}
+		if f.Kind == "verbose/1" { // a family phone's verbose streams: the zip of three files
+			path := filepath.Join(dir, name+".zip")
+			os.WriteFile(path, plain, 0o600)
+			writeJSON(w, map[string]any{"person": f.Person, "time": f.Time, "saved": path, "zip": base64.StdEncoding.EncodeToString(plain),
+				"zip_name": name + ".zip"})
+			return
 		}
 		path := filepath.Join(dir, name+".json")
 		os.WriteFile(path, plain, 0o600)

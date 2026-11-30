@@ -12,6 +12,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/jose00735/koriot/core/verbose"
 	"io"
 	"net"
 	"strings"
@@ -239,6 +240,7 @@ func (b *Broker) Retained(topic string) (Message, bool) {
 }
 
 func (b *Broker) route(m Message) {
+	verbose.Logf(verbose.Broker, "broker: %s → %s (%s)", nameOf(m.From, ""), m.Topic, size(m))
 	b.mu.Lock()
 	if m.Retain {
 		if len(m.Payload) == 0 {
@@ -331,9 +333,11 @@ func (b *Broker) handle(c net.Conn) {
 		s.who, ok, s.canRead, s.canWrite = b.Login(user, pass)
 	}
 	if !ok {
+		verbose.Warnf(verbose.Broker, "broker: login refused for %q from %s", user, c.RemoteAddr())
 		s.send(encode(pConnack, 0, []byte{0, 5})) // not authorised
 		return
 	}
+	verbose.Logf(verbose.Broker, "broker: %s connected from %s", nameOf(s.who, user), c.RemoteAddr())
 	if will != nil && s.canWrite != nil && !s.canWrite(will.Topic) {
 		will = nil
 	}
@@ -343,6 +347,7 @@ func (b *Broker) handle(c net.Conn) {
 	b.mu.Unlock()
 	clean := false
 	defer func() {
+		verbose.Logf(verbose.Broker, "broker: %s left", nameOf(s.who, user))
 		b.mu.Lock()
 		delete(b.clients, s)
 		b.mu.Unlock()
@@ -378,6 +383,7 @@ func (b *Broker) handle(c net.Conn) {
 				s.send(encode(pPuback, 0, id))
 			}
 			if strings.ContainsAny(topic, "+#") || (s.canWrite != nil && !s.canWrite(topic)) {
+				verbose.Warnf(verbose.Broker, "broker: %s may not publish on %s: dropped", nameOf(s.who, user), topic)
 				continue // not theirs to write: dropped
 			}
 			b.route(Message{Topic: topic, Payload: append([]byte{}, rest...), Retain: p.flags&1 != 0, From: s.who})
@@ -397,6 +403,7 @@ func (b *Broker) handle(c net.Conn) {
 				newSubs = append(newSubs, f)
 				codes = append(codes, 0)
 			}
+			verbose.Logf(verbose.Broker, "broker: %s subscribed to %s", nameOf(s.who, user), strings.Join(newSubs, ", "))
 			b.mu.Lock()
 			s.subs = append(s.subs, newSubs...)
 			var ret []Message
@@ -511,6 +518,7 @@ func (c *Client) sendSub(conn net.Conn, filter string) {
 	c.pid++
 	id := c.pid
 	c.mu.Unlock()
+	verbose.Logf(verbose.Broker, "%s: subscribe %s", c.ID, filter)
 	body := binary.BigEndian.AppendUint16(nil, id)
 	body = append(append(body, str(filter)...), 1)
 	conn.Write(encode(pSubscribe, 2, body))
@@ -531,8 +539,10 @@ func (c *Client) Publish(m Message) error {
 	id := c.pid
 	c.mu.Unlock()
 	if conn == nil {
+		verbose.Warnf(verbose.Broker, "%s: not connected: %s not sent", c.ID, m.Topic)
 		return errors.New("not connected to the bus")
 	}
+	verbose.Logf(verbose.Broker, "%s: → %s (%s)", c.ID, m.Topic, size(m))
 	var flags byte = 2
 	if m.Retain {
 		flags |= 1
@@ -567,6 +577,7 @@ func (c *Client) session() error {
 	}
 	conn, err := dial(c.Addr)
 	if err != nil {
+		verbose.Warnf(verbose.Broker, "%s: can't reach %s: %v", c.ID, c.Addr, err)
 		return err
 	}
 	defer conn.Close()
@@ -600,8 +611,11 @@ func (c *Client) session() error {
 		return err
 	}
 	if p.typ != pConnack || len(p.body) < 2 || p.body[1] != 0 {
+		verbose.Errorf(verbose.Broker, "%s: %s refused the login as %q", c.ID, c.Addr, c.User)
 		return fmt.Errorf("the bus refused the login")
 	}
+	verbose.Logf(verbose.Broker, "%s: connected to %s as %q", c.ID, c.Addr, c.User)
+	defer verbose.Logf(verbose.Broker, "%s: disconnected from %s", c.ID, c.Addr)
 	c.mu.Lock()
 	c.conn = conn
 	filters := make([]string, 0, len(c.subs))
@@ -650,6 +664,7 @@ func (c *Client) session() error {
 			conn.Write(encode(pPuback, 0, id))
 		}
 		m := Message{Topic: topic, Payload: append([]byte{}, rest...), Retain: p.flags&1 != 0}
+		verbose.Logf(verbose.Broker, "%s: ← %s (%s)", c.ID, topic, size(m))
 		c.mu.Lock()
 		var fns []func(Message)
 		for f, fn := range c.subs {
@@ -662,4 +677,22 @@ func (c *Client) session() error {
 			fn(m)
 		}
 	}
+}
+
+func nameOf(who, user string) string {
+	switch {
+	case who != "":
+		return who
+	case user != "":
+		return user
+	}
+	return "the hub"
+}
+
+func size(m Message) string {
+	r := fmt.Sprintf("%d B", len(m.Payload))
+	if m.Retain {
+		r += ", retained"
+	}
+	return r
 }

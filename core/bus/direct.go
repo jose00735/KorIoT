@@ -3,6 +3,7 @@ package bus
 import (
 	"context"
 	"encoding/json"
+	"github.com/jose00735/koriot/core/verbose"
 	"time"
 
 	"github.com/jose00735/koriot/core/actlog"
@@ -149,6 +150,7 @@ func (b *HubBus) publishDirect() {
 	}
 	data, _ := json.Marshal(all)
 	b.broker.Publish(Message{Topic: b.prefix() + "direct", Payload: data, Retain: true, From: "hub"})
+	verbose.Logf(verbose.Process, "direct lists sent: %d person(s) may control devices directly, %d other phone(s) got an empty list", len(all.Users), len(others))
 }
 
 func (b *HubBus) directLoop() {
@@ -195,6 +197,7 @@ func (b *HubBus) onDirectDone(host string, d DirectDone) {
 	if d.Result.Route == "" {
 		d.Result.Route = "direct-lan"
 	}
+	verbose.Logf(verbose.Process, "%s did %s.%s on %s directly (%s): %s", host, d.Order.Capability, d.Order.Action, d.Order.Device, d.Net.Label(), d.Result.Result)
 	if !dec.OK {
 		d.Result.Result = "reported by a phone not allowed to act directly: " + dec.Reason
 	} else if d.Result.Result == "ok" {

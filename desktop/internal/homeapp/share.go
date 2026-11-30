@@ -229,6 +229,9 @@ func (m *Manager) Join(ctx context.Context, link, phoneName, peerKey string) (Re
 		return r, fmt.Errorf("couldn't join %s: %w", r.Name, err)
 	}
 	r.Token, r.Member, r.Person, r.Role, r.HubKey, r.Home, r.PhoneID = out.Token, out.Role != "owner", out.Person, out.Role, out.HubKey, out.Home, out.Phone
+	if r.Member {
+		m.lockMember()
+	}
 	if r, err = m.Pair(ctx, r); err != nil {
 		return r, err
 	}

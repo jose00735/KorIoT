@@ -251,6 +251,9 @@ const Home = (() => {
     if (!H.offline) return "";
     const ah = activeHub();
     const remote = ah && !ah.local;
+    if (member()) // a family member's phone only waits for the home's hub
+      return `<div class="notice h-offline">${icon("alert", "status-ic s-failed")}<div><b>The home's hub is not answering.</b><br>${esc(cap(H.offline))}
+        <br><span class="muted">The devices come back here when the hub answers again.</span></div></div>`;
     return `<div class="notice h-offline">${icon("alert", "status-ic s-failed")}<div><b>${esc(remote ? ah.name : "The hub")} is not answering.</b><br>${esc(cap(H.offline))}
       ${remote ? `<br><span class="muted">This PC keeps a copy of the home, so it can control the devices until the Pi is back.</span>` : ""}</div>
       ${remote ? `<button class="btn" id="use-local">Use This PC Until It's Back</button>` : ""}</div>`;
@@ -761,6 +764,20 @@ const Home = (() => {
         const err = (e) => { busy(false); const p = $("#vs-err", dl); if (p) p.textContent = cap(e.message); else note.textContent = cap(e.message); };
 
         const keysStep = () => {
+          if (v.no_lab) { // a phone running the home: the PC hub has the keys
+            btns.innerHTML = v.from_pc ? `<button class="btn primary" id="vs-read">Get the Keys from ${esc(v.from_pc)}</button>` : "";
+            body.innerHTML = v.from_pc
+              ? `<p>KorIoT signs in to ${esc(v.name)}'s cloud the same way the ${esc(v.name)} app does, with the app's own keys. KorIoT on your PC (<b>${esc(v.from_pc)}</b>) keeps them; this phone copies them from it.</p>
+                 <p class="muted">If the PC doesn't have them yet, open KorIoT on the PC, choose Action › Import from ${esc(v.name)}… and follow the steps there once.</p><p class="t-err" id="vs-err"></p>`
+              : `<p>KorIoT signs in to ${esc(v.name)}'s cloud with the ${esc(v.name)} app's own keys, which KorIoT on your PC keeps.</p>
+                 <p>Pair this phone with KorIoT on your PC in <b>Hubs</b>, then come back: the phone copies the keys from the PC.</p><p class="t-err" id="vs-err"></p>`;
+            const rd = $("#vs-read", dl);
+            if (rd) rd.onclick = () => {
+              busy(true, `Getting ${v.name}'s keys from ${v.from_pc}…`);
+              dapi(`/vendors/${id}/keys`, {}).then(() => { v.ready = true; busy(false); signInStep(); }).catch(err);
+            };
+            return;
+          }
           btns.innerHTML = `<button class="btn primary" id="vs-read" ${v.can_read ? "" : "disabled"}>Read Keys from ${esc(v.name)}</button>`;
           body.innerHTML = `<p>KorIoT signs in to ${esc(v.name)}'s cloud the same way the ${esc(v.name)} app does. To do that it needs the app's own keys, read once from the app in the Lab's emulator. They stay on this PC.</p>
             <ol class="steps-list"><li>In the Lab, start the emulator.${v.can_read ? ` <span class="val s-done">${icon("check", "status-ic")}running</span>` : ""}</li>
@@ -1140,6 +1157,13 @@ const Home = (() => {
           ${!x.local && !x.active ? `<button class="btn" data-forget="${esc(x.id)}">Forget</button>` : ""}</td></tr>`).join("")}
       </tbody></table>`;
     const phone = document.body.classList.contains("shell-phone");
+    // diagnostics: the verbose streams (phones also open them with Volume up, down, up)
+    h += `<div class="group-title">Diagnostics</div>
+      <p class="muted">Verbose records in detail what this ${phone ? "phone" : "PC"} does: the message bus, its own decisions and its link with the hub. Open a stream to watch it live, or download all three as a zip.</p>
+      <div class="menu vb-menu"><button class="btn menu-btn" aria-haspopup="true">Verbose ${icon("caret", "caret-ic")}</button>
+        <div class="menu-pop" role="menu">${Verbose.streams.map(([id, name]) => `<button role="menuitem" data-act="verbose:${id}">${name}…</button>`).join("")}
+          <hr><button role="menuitem" data-act="verbose:on">Turn Recording On</button><button role="menuitem" data-act="verbose:off">Turn Recording Off</button>
+          <hr><button role="menuitem" data-act="verbose:zip">Download All (.zip)</button></div></div>`;
     if (!phone) {
       const sh = H.share || {};
       h += `<div class="group-title">Let phones use this PC's hub</div>

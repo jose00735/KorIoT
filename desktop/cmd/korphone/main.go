@@ -28,7 +28,11 @@ import (
 	kui "github.com/jose00735/koriot/desktop/ui"
 )
 
+// version is set by the Android build (-X main.version).
+var version = "dev"
+
 func main() {
+	os.Setenv("KORIOT_VERSION", "android "+version)
 	data := flag.String("data", "", "data folder (the app's private files)")
 	addr := flag.String("addr", "127.0.0.1:8710", "where the app's WebView connects")
 	token := flag.String("token", "", "session token chosen by the app")

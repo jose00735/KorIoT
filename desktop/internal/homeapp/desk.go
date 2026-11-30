@@ -16,6 +16,10 @@ func (m *Manager) DeskHandler() http.Handler {
 			"host": ds.PiHost, "user": ds.PiUser, "arch": ds.PiArch, "key": m.PublicKey(), "bundled": HasKorhub(), "done": ds.PiDone}})
 	})
 	mux.HandleFunc("POST /hubs/pair", func(w http.ResponseWriter, r *http.Request) {
+		if m.MemberLocked() {
+			fail(w, errMemberLocked)
+			return
+		}
 		var b struct{ Link string }
 		if err := decode(r, &b); err != nil {
 			fail(w, err)
@@ -48,6 +52,10 @@ func (m *Manager) DeskHandler() http.Handler {
 		writeJSON(w, m.ShareState())
 	})
 	mux.HandleFunc("POST /hubs/share", func(w http.ResponseWriter, r *http.Request) {
+		if m.MemberLocked() {
+			fail(w, errMemberLocked)
+			return
+		}
 		var b struct{ On bool }
 		if err := decode(r, &b); err != nil {
 			fail(w, err)
@@ -66,6 +74,16 @@ func (m *Manager) DeskHandler() http.Handler {
 			fail(w, err)
 			return
 		}
+		if m.MemberLocked() { // a family member's phone switches between homes it joined, never to running one
+			ok := false
+			for _, x := range m.snapshot().Remotes {
+				ok = ok || (x.ID == b.ID && x.Member)
+			}
+			if !ok {
+				fail(w, errMemberLocked)
+				return
+			}
+		}
 		if err := m.Activate(b.ID); err != nil {
 			fail(w, err)
 			return
@@ -73,6 +91,10 @@ func (m *Manager) DeskHandler() http.Handler {
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /hubs/push", func(w http.ResponseWriter, r *http.Request) {
+		if m.MemberLocked() {
+			fail(w, errMemberLocked)
+			return
+		}
 		var b struct{ ID string }
 		if err := decode(r, &b); err != nil {
 			fail(w, err)
@@ -151,6 +173,7 @@ func (m *Manager) DeskHandler() http.Handler {
 		writeJSON(w, map[string]any{"path": path, "bytes": n})
 	})
 	m.setupRoutes(mux)
+	m.verboseRoutes(mux)
 	return mux
 }
 

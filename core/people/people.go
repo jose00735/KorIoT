@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jose00735/koriot/core/verbose"
 	"os"
 	"path/filepath"
 	"sort"
@@ -432,9 +433,11 @@ func (g *Guard) Command(ctx context.Context, w Who, cmd model.Command, route str
 		dec = grants.Check(w.Person.Grants, grants.Request{User: user, Role: role, Device: d.ID, Room: room,
 			Capability: cmd.Capability, Action: cmd.Action, Time: time.Now()}, nil)
 		if !dec.OK {
+			verbose.Warnf(verbose.Process, "%s: %s.%s on %s refused: %s", w.Person.Name, cmd.Capability, cmd.Action, d.Name, dec.Reason)
 			return done(fmt.Errorf("%s can't do that: %s", w.Person.Name, dec.Reason), 0)
 		}
 		// the hub (or another phone) carries it out: a relay, which the owner may restrict
+		verbose.Logf(verbose.Process, "%s: %s.%s on %s by %s: allowed by permission %s, relay %s", w.Person.Name, cmd.Capability, cmd.Action, d.Name, route, dec.Grant.ID, dec.Grant.RelayMode())
 		switch dec.Grant.RelayMode() {
 		case grants.RelayDeny:
 			return done(fmt.Errorf("%s can use %s only from its own Wi-Fi: the owner doesn't let the hub pass on %s's orders", w.Person.Name, d.Name, w.Person.Name), 0)

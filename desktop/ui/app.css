@@ -481,3 +481,19 @@ body.shell-phone .cn-title { display: flex; min-width: 0; }
 .ap-layer { position: fixed; inset: 0; z-index: 120; display: flex; justify-content: center; align-items: flex-start; background: rgba(0,0,0,.18); }
 .ap-layer .sheet { position: relative; left: auto; transform: none; animation: none; margin-top: 64px; max-width: min(560px, calc(100vw - 20px)); }
 .ap-badge { margin-right: 8px; border: 1px solid #c9302c; border-radius: 9px; background: linear-gradient(#ff7a6e, #e0453a); color: #fff; font-size: 11px; padding: 1px 8px; cursor: pointer; }
+
+/* the verbose panel */
+.vb-layer { position: fixed; inset: 0; z-index: 130; display: flex; justify-content: center; align-items: center; background: rgba(0,0,0,.22); }
+.vb-win { display: flex; flex-direction: column; width: min(1000px, calc(100vw - 30px)); height: min(680px, calc(100vh - 40px)); background: #ececec; border: 1px solid rgba(0,0,0,.35); border-radius: 6px; box-shadow: 0 16px 40px rgba(0,0,0,.4); padding: 10px 12px; box-sizing: border-box; }
+.vb-top, .vb-bot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vb-sp { flex: 1; }
+.vb-tabs button.on { background: linear-gradient(#6aa7f4, #2f74d8); color: #fff; }
+.vb-tabs button { padding: 2px 12px; font-size: 12px; }
+.vb-list { flex: 1; overflow: auto; background: #fff; border: 1px solid #b9b9b9; border-radius: 3px; padding: 4px 6px; margin: 4px 0 8px;
+  font: 11.5px/1.45 Menlo, Consolas, "SF Mono", monospace; white-space: pre-wrap; word-break: break-word; user-select: text; }
+.vb-l { padding: 1px 0; border-bottom: 1px solid #f2f2f2; }
+.vb-l.warn { color: #8a5a00; background: #fff8e6; }
+.vb-l.error { color: #a1161b; background: #fdeeee; }
+.vb-t { color: #8a8a8a; margin-right: 8px; }
+body.shell-phone .vb-win { width: 100vw; height: 100vh; border-radius: 0; padding: calc(env(safe-area-inset-top, 0px) + 8px) 8px 10px; }
+body.shell-phone .vb-list { font-size: 10.5px; }

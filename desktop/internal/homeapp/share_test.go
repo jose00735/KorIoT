@@ -1,14 +1,19 @@
 package homeapp
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"github.com/jose00735/koriot/core/cloud/tuya"
+	"github.com/jose00735/koriot/core/verbose"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -179,7 +184,8 @@ func TestJoinWithInvite(t *testing.T) {
 		Person string
 		Data   json.RawMessage
 	}
-	if c := call(pc, "POST", "/logs/open", sealed, &opened); c != 200 || string(opened.Data) != `{"events":[1,2,3]}` || opened.Person != ana.ID {
+	if c := call(pc, "POST", "/logs/open", sealed, &opened); c != 200 || !bytes.Contains(opened.Data, []byte(`"events":[1,2,3]`)) ||
+		!bytes.Contains(opened.Data, []byte(`"verbose"`)) || opened.Person != ana.ID {
 		t.Fatalf("open: %d %+v", c, opened)
 	}
 	// setup, then leaving the home
@@ -191,7 +197,92 @@ func TestJoinWithInvite(t *testing.T) {
 	if !st2.Setup.Done || st2.Setup.Lang != "es" {
 		t.Fatalf("%+v", st2)
 	}
+	// the verbose streams: a family member's zip is sealed to the hub
+	verbose.Logf(verbose.Process, "a line for the test")
+	var vz struct {
+		Name, B64 string
+		Sealed    bool
+	}
+	if c := call(phone, "POST", "/verbose/zip", map[string]string{}, &vz); c != 200 || !vz.Sealed || !strings.HasSuffix(vz.Name, ".korlog") {
+		t.Fatalf("verbose zip: %d %+v", c, vz)
+	}
+	var vo struct{ Zip string }
+	if c := call(pc, "POST", "/logs/open", vz, &vo); c != 200 || vo.Zip == "" {
+		t.Fatalf("verbose open: %d", c)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(mustB64(t, vo.Zip)), int64(len(mustB64(t, vo.Zip))))
+	if err != nil || len(zr.File) != 3 || zr.File[0].Name != "broker.log" {
+		t.Fatalf("zip: %v %d", err, len(zr.File))
+	}
+	vz.Sealed = false
+	if c := call(pc, "POST", "/verbose/zip", map[string]string{}, &vz); c != 200 || vz.Sealed || !strings.HasSuffix(vz.Name, ".zip") {
+		t.Fatalf("hub zip: %d %+v", c, vz)
+	}
+	if c := call(phone, "PUT", "/verbose", map[string]bool{"enabled": false}, nil); c != 200 || verbose.Enabled() {
+		t.Fatal("verbose off")
+	}
+	call(phone, "PUT", "/verbose", map[string]bool{"enabled": true}, nil)
 	if c := call(phone, "POST", "/leave", map[string]string{}, nil); c != 200 || phone.DeskState().Active != "local" || len(phone.snapshot().Remotes) != 0 || phone.SetupState()["setup"].(Setup).Done {
 		t.Fatalf("leave %d %+v", c, phone.DeskState())
+	}
+	// a family member's phone stays one: no hub, no pairing as the owner's phone
+	if !phone.MemberLocked() || phone.SetupState()["member_locked"] != true {
+		t.Fatal("not locked")
+	}
+	if c := call(phone, "PUT", "/setup", map[string]string{"lang": "es", "profile": "hub", "name": "Ana"}, nil); c == 200 {
+		t.Fatal("a family member's phone became a hub")
+	}
+	if c := call(phone, "POST", "/hubs/pair", map[string]string{"link": "koriot://pair?addr=1.2.3.4:8737&hub=x&secret=y"}, nil); c == 200 {
+		t.Fatal("a family member's phone paired as the owner's")
+	}
+}
+
+func mustB64(t *testing.T, s string) []byte {
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// A phone running the home has no Lab: it copies a vendor's app keys from
+// the PC it's paired with.
+func TestVendorKeysFromPC(t *testing.T) {
+	pc, err := New(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Stop()
+	srv := httptest.NewServer(http.StripPrefix("/api", pc.apiServer("ownertok0123456789").Handler()))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	pdir := t.TempDir()
+	os.WriteFile(filepath.Join(pdir, "desktop.json"), []byte(`{"local_id":"ph-hub"}`), 0o600)
+	phone, _ := New(pdir, nil)
+	defer phone.Stop()
+	if err := phone.ReadVendorKeys(context.Background(), "vta-plus"); err == nil || !strings.Contains(err.Error(), "paired") {
+		t.Fatalf("unpaired: %v", err)
+	}
+	if _, err := phone.Pair(context.Background(), Remote{ID: pc.Local.Info().ID, Name: "Jose's PC", Addr: u.Host, Token: "ownertok0123456789"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := phone.ReadVendorKeys(context.Background(), "vta-plus"); err == nil || !strings.Contains(err.Error(), "doesn't have") {
+		t.Fatalf("PC without keys: %v", err)
+	}
+	pc.saveVendor("vta-plus", vendorState{Profile: &tuya.Profile{Vendor: "VTA+", Package: "com.smart.vta", AppID: "k", AppSecret: "s"}})
+	if err := phone.ReadVendorKeys(context.Background(), "vta-plus"); err != nil {
+		t.Fatal(err)
+	}
+	if p := phone.loadVendor("vta-plus").Profile; p == nil || p.AppID != "k" {
+		t.Fatalf("%+v", p)
+	}
+	var vs []VendorView
+	for _, v := range phone.Vendors() {
+		if v.ID == "vta-plus" {
+			vs = append(vs, v)
+		}
+	}
+	if len(vs) != 1 || !vs[0].Ready || vs[0].FromPC == "" || !vs[0].NoLab {
+		t.Fatalf("%+v", vs)
 	}
 }

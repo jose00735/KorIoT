@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jose00735/koriot/core/verbose"
 	"io"
 	"net/http"
 	"os"
@@ -110,6 +111,7 @@ func (m *Manager) tryDirect(w http.ResponseWriter, rem Remote, body []byte) bool
 	l := m.directList(rem.ID)
 	dd, err := bus.DirectAllowed(l, cmd, time.Now())
 	if err != nil {
+		verbose.Logf(verbose.Process, "%s.%s on %s: through the hub (%v)", cmd.Capability, cmd.Action, cmd.DeviceID, err)
 		return false
 	}
 	wctx, wcancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -124,6 +126,12 @@ func (m *Manager) tryDirect(w http.ResponseWriter, rem Remote, body []byte) bool
 	d.mu.Unlock()
 	// on its Wi-Fi? The networks it was seen on say it at once.
 	verdict, last := wifinet.Place(dd.Networks, cur, dd.Config.Address)
+	seenOn := []string{}
+	for _, n := range dd.Networks {
+		seenOn = append(seenOn, n.Label()+" "+n.BSSID)
+	}
+	verbose.Logf(verbose.Process, "%s.%s on %s: this phone is on %s %s (%s); the device was seen on %v at %s → %s (relay %s)",
+		cmd.Capability, cmd.Action, dd.Config.Name, cur.Label(), cur.BSSID, cur.Subnet, seenOn, dd.Config.Address, verdict, dd.Relay)
 	if verdict == wifinet.Away {
 		away(w, dd, cur, last, "elsewhere")
 		return true

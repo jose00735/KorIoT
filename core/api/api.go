@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jose00735/koriot/core/driver/samsungspp"
+	"github.com/jose00735/koriot/core/verbose"
 	"net/http"
 	"strconv"
 	"strings"
@@ -43,6 +44,9 @@ type Server struct {
 	// EnsureShare offers the hub to phones on the home network (inviting
 	// someone turns it on).
 	EnsureShare func() error
+	// AppKeys gives the owner's other devices (a phone hub) a vendor app's
+	// keys this PC read in its Lab, so they can sign in to that cloud too.
+	AppKeys func(vendor string) (json.RawMessage, error)
 }
 
 // Handler returns the routes, relative to wherever it is mounted.
@@ -119,6 +123,20 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Content-Disposition", "attachment; filename=\"koriot-"+time.Now().Format("20060102-150405")+".pcap\"")
 		netlog.WritePCAP(w, pk)
 	})
+	m.HandleFunc("GET /appkeys/{vendor}", func(w http.ResponseWriter, r *http.Request) {
+		if s.AppKeys == nil {
+			fail(w, http.StatusNotFound, errors.New("this hub has no app keys to give (only the PC reads them, in its Lab)"))
+			return
+		}
+		k, err := s.AppKeys(r.PathValue("vendor"))
+		if err != nil {
+			fail(w, http.StatusNotFound, err)
+			return
+		}
+		verbose.Logf(verbose.Hub, "gave %s's app keys to %s", r.PathValue("vendor"), r.Header.Get("X-KorIoT-Client"))
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(k)
+	})
 	m.HandleFunc("POST /alerts/dismiss", func(w http.ResponseWriter, r *http.Request) {
 		s.H.DismissAlerts()
 		writeJSON(w, map[string]bool{"ok": true})
@@ -141,14 +159,30 @@ func (s *Server) auth(next http.Handler) http.Handler {
 				// a family member's phone?
 				if s.People != nil {
 					if who, ok := s.People.ByToken(got); ok {
+						name := who.Person.Name
+						if who.Phone != nil {
+							name += " (" + who.Phone.Name + ")"
+						}
 						if !memberMay(r) {
+							verbose.Warnf(verbose.Hub, "%s asked %s %s: only the owner may", name, r.Method, r.URL.Path)
 							fail(w, http.StatusForbidden, errors.New("only the home's owner can do that"))
 							return
 						}
-						next.ServeHTTP(w, r.WithContext(withWho(r.Context(), who)))
+						rec := &statusRec{ResponseWriter: w, code: 200}
+						start := time.Now()
+						if r.URL.Path == "/events" {
+							verbose.Logf(verbose.Hub, "%s opened the live event stream", name)
+						}
+						next.ServeHTTP(rec, r.WithContext(withWho(r.Context(), who)))
+						if r.URL.Path == "/events" {
+							verbose.Logf(verbose.Hub, "%s's live event stream closed", name)
+						} else {
+							verbose.Logf(verbose.Hub, "%s: %s %s → %d (%d ms)", name, r.Method, r.URL.RequestURI(), rec.code, time.Since(start).Milliseconds())
+						}
 						return
 					}
 				}
+				verbose.Warnf(verbose.Hub, "%s %s from %s: wrong or old token", r.Method, r.URL.Path, r.RemoteAddr)
 				fail(w, http.StatusUnauthorized, errors.New("missing or wrong hub token"))
 				return
 			}
@@ -224,7 +258,19 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			b, _ := json.Marshal(e)
-			fmt.Fprintf(w, "data: %s\n\n", b)
+			if a, ok := e.Data.(people.Approval); ok {
+				to := "this hub's own screen"
+				if w := whoOf(r); w.Person != nil {
+					to = w.Person.Name + "'s phone"
+				} else if c := r.Header.Get("X-KorIoT-Client"); c != "" {
+					to = c
+				}
+				verbose.Logf(verbose.Hub, "live stream → %s: request %s (%s)", to, a.ID, a.Status)
+			}
+			if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
+				verbose.Warnf(verbose.Hub, "a live stream broke while sending %s: %v", e.Type, err)
+				return
+			}
 			fl.Flush()
 		}
 	}
@@ -487,4 +533,18 @@ func fail(w http.ResponseWriter, code int, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+// statusRec remembers the answer's status (and keeps live streams flowing).
+type statusRec struct {
+	http.ResponseWriter
+	code int
+}
+
+func (r *statusRec) WriteHeader(c int) { r.code = c; r.ResponseWriter.WriteHeader(c) }
+
+func (r *statusRec) Flush() {
+	if f, ok := r.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }

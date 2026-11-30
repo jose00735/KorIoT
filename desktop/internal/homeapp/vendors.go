@@ -69,6 +69,9 @@ type VendorView struct {
 	SignedIn bool   `json:"signed_in"`
 	Kind     string `json:"kind,omitempty"`
 	Account  string `json:"account_hint,omitempty"` // what to type: email (or +phone)
+	// FromPC: on a phone, the PC hub the keys are copied from ("" = not paired)
+	FromPC string `json:"from_pc,omitempty"`
+	NoLab  bool   `json:"no_lab,omitempty"` // a phone: no Lab here
 }
 
 type vendorCache struct {
@@ -157,10 +160,12 @@ func (m *Manager) Vendors() []VendorView {
 			m.log("ok", v.Name+": app keys found and checked")
 		}
 		view := VendorView{ID: v.ID, Name: v.Name, Package: v.Package, Ready: s.Profile != nil,
-			Email: s.Email, Country: s.Country, SignedIn: s.Session != nil}
+			Email: s.Email, Country: s.Country, SignedIn: s.Session != nil, NoLab: m.eng == nil}
 		if m.eng != nil {
 			vm := m.eng.VM()
 			view.CanRead = vm.State == "on"
+		} else if pc, ok := m.pcRemote(); ok { // a phone: the keys come from the PC
+			view.CanRead, view.FromPC = true, pc.Name
 		}
 		out = append(out, view)
 	}
@@ -173,8 +178,8 @@ func (m *Manager) ReadVendorKeys(ctx context.Context, id string) error {
 	if !ok {
 		return errors.New("unknown vendor")
 	}
-	if m.eng == nil {
-		return errors.New("the Lab isn't available on this PC")
+	if m.eng == nil { // a phone running the home: the PC hub has them
+		return m.keysFromPC(ctx, v)
 	}
 	if _, err := m.eng.ReadAppKeys(ctx, v.Package); err != nil {
 		return err
@@ -215,6 +220,12 @@ func (m *Manager) VendorSignIn(ctx context.Context, id, email, password, country
 		return nil, errors.New("enter your country calling code (57 for Colombia)")
 	}
 	s := m.loadVendor(id)
+	if v.Kind != "ewelink" && s.Profile == nil && m.eng == nil { // a phone: copy the keys from the PC first
+		if err := m.keysFromPC(ctx, v); err != nil {
+			return nil, err
+		}
+		s = m.loadVendor(id)
+	}
 	if v.Kind == "ewelink" {
 		c := &ck.Client{Trace: m.trace, Base: ewelinkBase}
 		sess, err := c.Login(ctx, email, password, "+"+country)
@@ -461,4 +472,62 @@ func (m *Manager) trace(t netlog.Trace) {
 	if m.eng != nil {
 		m.eng.Emit("trace", t)
 	}
+}
+
+// appKeys answers GET /appkeys/{vendor} for the owner's other devices: the
+// app profile this PC built from the keys its Lab read.
+func (m *Manager) appKeys(id string) (json.RawMessage, error) {
+	v, ok := vendorByID(id)
+	if !ok || v.Kind == "ewelink" {
+		return nil, errors.New("no app keys for " + id)
+	}
+	s := m.loadVendor(v.ID)
+	if s.Profile == nil {
+		if m.importKeys(v, &s) != nil {
+			return nil, fmt.Errorf("this PC doesn't have %s's keys yet: read them once in KorIoT on the PC (Action › Import from %s…)", v.Name, v.Name)
+		}
+		m.saveVendor(v.ID, s)
+	}
+	b, err := json.Marshal(s.Profile)
+	return b, err
+}
+
+// pcRemote is the PC this phone is paired with as the owner's phone.
+func (m *Manager) pcRemote() (Remote, bool) {
+	ds := m.snapshot()
+	var found Remote
+	ok := false
+	for _, r := range ds.Remotes {
+		if r.Member {
+			continue
+		}
+		if !ok || r.ID == ds.Active {
+			found, ok = r, true
+		}
+	}
+	return found, ok
+}
+
+// keysFromPC copies a vendor's app keys from the PC hub (phones have no Lab).
+func (m *Manager) keysFromPC(ctx context.Context, v vendorDef) error {
+	pc, ok := m.pcRemote()
+	if !ok {
+		return fmt.Errorf("this phone isn't paired with KorIoT on your PC: pair it in Hubs, and the phone gets %s's keys from the PC", v.Name)
+	}
+	var p tuya.Profile
+	c, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := remoteCall(c, pc, "GET", "/appkeys/"+v.ID, nil, &p); err != nil {
+		return fmt.Errorf("couldn't get %s's keys from %s: %w", v.Name, pc.Name, err)
+	}
+	if p.Package != v.Package {
+		return fmt.Errorf("%s sent keys for another app (%s)", pc.Name, p.Package)
+	}
+	s := m.loadVendor(v.ID)
+	s.Profile = &p
+	if err := m.saveVendor(v.ID, s); err != nil {
+		return err
+	}
+	m.log("ok", fmt.Sprintf("%s: app keys copied from %s", v.Name, pc.Name))
+	return nil
 }

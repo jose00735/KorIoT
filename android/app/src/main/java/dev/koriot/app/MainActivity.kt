@@ -105,6 +105,27 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
+    // Volume up, down, up within 2 seconds opens the verbose panel (every
+    // profile). The keys still change the volume.
+    private val volKeys = ArrayDeque<Pair<Int, Long>>()
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val code = event.keyCode
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            (code == android.view.KeyEvent.KEYCODE_VOLUME_UP || code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            val now = android.os.SystemClock.uptimeMillis()
+            volKeys.addLast(code to now)
+            while (volKeys.size > 3) volKeys.removeFirst()
+            val seq = volKeys.map { it.first }
+            if (volKeys.size == 3 && now - volKeys.first().second <= 2000 &&
+                seq == listOf(android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_VOLUME_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_UP)) {
+                volKeys.clear()
+                if (::web.isInitialized) web.evaluateJavascript("window.korVerbose && window.korVerbose()", null)
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onResume() {
         super.onResume()
         // back from the camera or another app: the status bar must not cover the toolbar

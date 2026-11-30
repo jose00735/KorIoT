@@ -18,10 +18,10 @@ window.SetupAssistant = (() => {
         if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
         A.lang = li.dataset.lang; A.langTouched = true; I18n.set(A.lang); render();
       })),
-      next: () => (phone() ? "role" : "pc-home"),
+      next: () => (A.locked ? "member-name" : phone() ? "role" : "pc-home"),
     },
     role: {
-      icon: "phone", title: "How will you use KorIoT?", sub: "You can change this later by setting the app up again.",
+      icon: "phone", title: "How will you use KorIoT?", sub: "A phone that joins a home it was invited to stays a family member's phone.",
       body: () => `<ul class="sa-cards">
         <li tabindex="0" data-role="hub" class="${A.profile === "hub" ? "sel" : ""}">${mavIcon("home", 48)}<div><b>${T("Run my home")}</b><span>${T("This phone controls your devices, on its own or together with your PC.")}</span></div></li>
         <li tabindex="0" data-role="member" class="${A.profile === "member" ? "sel" : ""}">${mavIcon("phone", 48)}<div><b>${T("Join a home I was invited to")}</b><span>${T("Use the devices a family member or landlord shares with you.")}</span></div></li></ul>`,
@@ -157,7 +157,8 @@ window.SetupAssistant = (() => {
     A.lang = s.lang || (/^es/i.test(navigator.language || "") ? "es" : "en");
     A.name = s.name || (window.KorAndroid && KorAndroid.userName ? KorAndroid.userName() : "") || "";
     A.home = su.home && su.home !== "Home" ? su.home : "";
-    A.profile = phone() ? (su.member ? "member" : "") : "pc";
+    A.locked = !!su.member_locked; // a family member's phone: only joining homes with an invite
+    A.profile = phone() ? (su.member || A.locked ? "member" : "") : "pc";
     I18n.set(A.lang);
     A.path = ["welcome"];
     root = document.createElement("div");
