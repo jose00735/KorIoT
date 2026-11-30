@@ -232,16 +232,18 @@ const Home = (() => {
     }
   }
 
-  async function command(id, capability, action, params) {
+  async function command(id, capability, action, params, viaHub) {
+    const restore = () => { const d = dev(id); if (d) { updateTile(d); if (H.sheetDev === id) updateDeviceSheet(); } };
     try {
-      const r = await hapi("/command", { device_id: id, capability, action, params });
-      if (r && r.pending) { setStatus(member() ? "Waiting for the owner to allow it…" : "Waiting for approval…"); return; }
+      const r = await hapi("/command", { device_id: id, capability, action, params, ...(viaHub ? { via: "hub" } : {}) });
+      if (r && r.away) { restore(); return awaySheet(id, capability, action, params, r); }
+      if (r && r.pending) { restore(); setStatus(member() ? "Waiting for the owner to allow it…" : "Waiting for approval…"); return; }
       if (r && r.route === "direct") {
         const d = dev(id);
         if (d && r.state) { for (const [k, v] of Object.entries(r.state)) d.state[k] = Object.assign(d.state[k] || {}, v); updateTile(d); if (H.sheetDev === id) updateDeviceSheet(); }
         setStatus("Done directly on the device's Wi-Fi");
       }
-    } catch (e) { showMessage("The device did not take the command.", e.message); }
+    } catch (e) { restore(); showMessage("The device did not take the command.", e.message); }
   }
 
   // ---------------- devices ----------------
@@ -324,7 +326,7 @@ const Home = (() => {
       <div class="t-name">${esc(d.name)}</div>
       <div class="t-sub" data-f="status">${statusLine(d)}</div>
       <div class="t-foot"><span class="t-watts" data-f="watts">${has(d, "power_meter") ? esc(fmtW(w || 0)) : ""}</span>
-        <span class="chips">${d.demo ? '<span class="chip demo" title="Simulated device">Demo</span>' : ""}${route ? `<span class="chip" title="How the hub reaches it">${esc(route === "host" ? "via " + hostName(d.meta.host) : { local: "home Wi-Fi", ble: "Bluetooth", cloud: "cloud" }[route] || route)}</span>` : ""}</span></div></div>`;
+        <span class="chips">${d.demo ? '<span class="chip demo" title="Simulated device">Demo</span>' : ""}${route ? `<span class="chip" title="${esc(wifiOf(d) ? "Seen on the Wi-Fi " + wifiOf(d) : "How the hub reaches it")}">${esc(route === "host" ? "via " + hostName(d.meta.host) : route === "local" && wifiOf(d) ? wifiOf(d) : { local: "home Wi-Fi", ble: "Bluetooth", cloud: "cloud" }[route] || route)}</span>` : ""}</span></div></div>`;
   }
 
   function updateTile(d) {
@@ -359,6 +361,39 @@ const Home = (() => {
   const lightMode = (d) => ({ white: "white light", colour: "colour", scene: "scene", music: "music" }[val(d, "brightness", "mode")] || "");
 
   // ---------------- device sheet ----------------
+  // the Wi-Fi a device was last seen on (by the hub or a phone)
+  const netName = (n) => n.ssid || (n.subnet ? `network ${n.subnet}` : "");
+  const wifiOf = (d) => { const n = (d.networks || [])[0]; return n ? netName(n) : ""; };
+  function netLine(d) {
+    const ns = (d.networks || []).filter(netName);
+    if (!ns.length) return "";
+    const by = (n) => n.by === "hub" ? hubName() : hostName(n.by);
+    return `<br>Seen on Wi-Fi: ${ns.slice(0, 3).map((n) => `<b>${esc(netName(n))}</b> <span class="small">(${esc(ago(n.at))}, by ${esc(by(n))})</span>`).join(", ")}`;
+  }
+  const ago = (t) => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+
+  // The device isn't on this phone's Wi-Fi (or didn't answer on it): say so
+  // at once and ask before sending the order through the hub.
+  function awaySheet(id, capability, action, params, r) {
+    const d = dev(id) || { name: r.device_name };
+    // one phrase per text node, so the Spanish translator finds each
+    const when = r.seen_at ? ` <span class="muted">${esc(ago(r.seen_at))}</span>` : "";
+    const seen = r.seen_on ? `<span>It was last seen on the Wi-Fi</span> <b>${esc(r.seen_on)}</b>${when}.` : "";
+    const where = r.reason === "no_answer"
+      ? `<span>It didn't answer on</span> <b>${esc(r.here)}</b>. ${r.seen_on && r.seen_on !== r.here ? seen : ""}`
+      : `${seen || `<span>It isn't on the network this phone is on.</span>`} <span>This phone is on</span> <b>${esc(r.here)}</b>.`;
+    const how = { allow: ["The hub (or a family phone near it) can pass your order on.", "Send Through the Hub"],
+      ask: ["The owner allows each order passed on for you: they get a request.", "Ask the Owner"],
+      deny: ["The owner lets you use it only on its own Wi-Fi.", ""] }[r.relay || "allow"];
+    localDialog(sheet("phone", `${d.name} isn't on this Wi-Fi`, `<p>${where}</p><p>${esc(how[0])}</p>`,
+      `${how[1] ? `<button class="btn" id="aw-no">Cancel</button><button class="btn primary" id="aw-go">${esc(how[1])}</button>` : `<button class="btn primary" id="aw-no">OK</button>`}`, "hform"),
+      (dl, close) => {
+        $("#aw-no", dl).onclick = close;
+        const go = $("#aw-go", dl);
+        if (go) go.onclick = () => { close(); command(id, capability, action, params, true); };
+      });
+  }
+
   function deviceSheet(id) {
     const d = dev(id);
     if (!d) return;
@@ -392,7 +427,7 @@ const Home = (() => {
         <label class="field"><span>Room</span><select class="input" id="ds-room"><option value="">No room</option>${rooms.map((r) => `<option ${r === d.room ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></label>
         ${(H.nearby || []).length || (d.meta && d.meta.host) ? `<label class="field wide"><span>Reached by</span><select class="input" id="ds-host"><option value="">${esc(hubName())} (the hub)</option>${hostOptions(d.meta && d.meta.host)}${d.meta && d.meta.host && !(H.nearby || []).some((n) => n.host === d.meta.host) ? `<option value="${esc(d.meta.host)}" selected>${esc(hostName(d.meta.host))}</option>` : ""}</select></label>` : ""}
       </div>`}
-      <p class="muted ds-info">${esc(pluginName(d.plugin))}${d.meta && d.meta.route ? ` · ${d.meta.route === "host" ? `reached by ${esc(hostName(d.meta.host))}` : `reached over ${esc({ local: "your home Wi-Fi", ble: "Bluetooth", cloud: "the vendor cloud" }[d.meta.route] || d.meta.route)}`}` : ""}${d.demo ? " · simulated" : ""}<br><span data-f="err" class="${d.meta && /^looking for it/i.test(d.meta.error || "") ? "muted" : "t-err"}">${d.meta && d.meta.error ? esc(cap(d.meta.error)) : ""}</span></p></div>`;
+      <p class="muted ds-info">${esc(pluginName(d.plugin))}${d.meta && d.meta.route ? ` · ${d.meta.route === "host" ? `reached by ${esc(hostName(d.meta.host))}` : `reached over ${esc({ local: "your home Wi-Fi", ble: "Bluetooth", cloud: "the vendor cloud" }[d.meta.route] || d.meta.route)}`}` : ""}${d.demo ? " · simulated" : ""}${netLine(d)}<br><span data-f="err" class="${d.meta && /^looking for it/i.test(d.meta.error || "") ? "muted" : "t-err"}">${d.meta && d.meta.error ? esc(cap(d.meta.error)) : ""}</span></p></div>`;
     localDialog(hsheet(KIND_ICON[d.kind] ? KIND_ICON[d.kind][isOn(d) ? 1 : 0] : "device", d.name, body, `${member() ? "" : `<button class="btn danger left" id="ds-remove">Remove…</button>`}<button class="btn" id="ds-close">Done</button>`, true),
       (dl, close) => {
         const done = () => { H.sheetDev = null; close(); };
@@ -1097,7 +1132,7 @@ const Home = (() => {
     if (!hb) { el.innerHTML = h + `<p class="muted">Loading…</p>`; return; }
     h += `<table class="list hubs"><thead><tr><th style="width:44px"></th><th>Hub</th><th>Status</th><th style="width:90px">Devices</th><th style="width:300px"></th></tr></thead><tbody>
       ${hb.hubs.map((x) => `<tr><td>${mavIcon(x.local ? "host" : "board", 32)}</td>
-        <td><b>${esc(x.name)}</b><br><span class="muted">${x.local ? (document.body.classList.contains("shell-phone") ? "this phone" : "this computer") : esc(x.addr)}${x.info ? ` · KorIoT ${esc(x.info.version)} · ${esc(x.info.platform)}` : ""}</span></td>
+        <td><b>${esc(x.name)}</b><br><span class="muted">${x.local ? (document.body.classList.contains("shell-phone") ? "this phone" : "this computer") : esc(x.addr)}${x.info ? ` · KorIoT ${esc(x.info.version)} · ${esc(x.info.platform)}` : ""}${x.info && x.info.net && netName(x.info.net) ? ` · on ${esc(x.info.net.wired ? "wired " + netName(x.info.net) : netName(x.info.net))}` : ""}</span></td>
         <td>${x.standing_in ? `<span class="val s-waiting">${icon("alert", "status-ic")}Running the home while the main hub is away</span>` : x.active ? `<span class="val s-done">${icon("check", "status-ic")}Controls the home</span>` : x.online ? `<span class="val">Standby</span>` : `<span class="val s-failed">${icon("x", "status-ic")}Not answering</span>`}${!x.online && x.error ? `<br><span class="muted small">${esc(cap(x.error))}</span>` : ""}</td>
         <td>${x.online ? x.devices : "—"}</td>
         <td class="row-btns">${x.active ? "" : `<button class="btn" data-activate="${esc(x.id)}" ${x.online ? "" : "disabled"}>Make Active</button>`}

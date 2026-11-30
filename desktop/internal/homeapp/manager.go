@@ -28,6 +28,7 @@ import (
 	"github.com/jose00735/koriot/core/hub"
 	"github.com/jose00735/koriot/core/plugin"
 	"github.com/jose00735/koriot/core/store"
+	"github.com/jose00735/koriot/core/wifinet"
 	"github.com/jose00735/koriot/desktop/internal/labapp"
 	"github.com/jose00735/koriot/plugins"
 )
@@ -133,7 +134,7 @@ func New(dir string, eng *labapp.Engine) (*Manager, error) {
 		role = "standby"
 	}
 	m.hubDir = dir
-	h, err := hub.New(hub.Options{DataDir: dir, Plugins: ms, ID: m.st.LocalID, Name: localName(), Role: role,
+	h, err := hub.New(hub.Options{DataDir: dir, Plugins: ms, ID: m.st.LocalID, Name: localName(), Role: role, WiFi: wifinet.Current,
 		Logf: func(f string, a ...any) { m.log("info", fmt.Sprintf(f, a...)) }})
 	if err != nil {
 		return nil, err

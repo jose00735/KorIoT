@@ -16,6 +16,7 @@ import (
 	"github.com/jose00735/koriot/core/bus"
 	"github.com/jose00735/koriot/core/model"
 	"github.com/jose00735/koriot/core/plugin"
+	"github.com/jose00735/koriot/core/wifinet"
 )
 
 // Direct control on a family phone (core/bus/direct.go): when the owner
@@ -80,11 +81,30 @@ func (m *Manager) seenTuya(wifi []map[string]any) {
 	}
 }
 
-// tryDirect carries out a /command body itself when it can. False: send it
-// to the hub (not a direct device, not allowed now, or not reachable here).
+// away answers the app: the device isn't reachable from here, so it can
+// tell the person and ask whether to send the order through the hub.
+func away(w http.ResponseWriter, dd bus.DirectDevice, cur model.WiFi, last *model.Seen, reason string) {
+	out := map[string]any{"away": true, "reason": reason, "device_id": dd.Config.ID, "device_name": dd.Config.Name,
+		"here": cur.Label(), "relay": dd.Relay}
+	if last != nil {
+		out["seen_on"], out["seen_at"], out["seen_by"] = last.Label(), last.At, last.By
+	}
+	writeJSON(w, out)
+}
+
+// tryDirect handles a /command body for a direct device: it carries it out
+// itself when the phone is on the device's network, or tells the app the
+// device is elsewhere (the app then asks before sending it through the hub).
+// False: not a direct device (or not allowed now): send it to the hub.
 func (m *Manager) tryDirect(w http.ResponseWriter, rem Remote, body []byte) bool {
 	var cmd model.Command
+	var via struct {
+		Via string `json:"via"`
+	}
 	if json.Unmarshal(body, &cmd) != nil || cmd.DeviceID == "" {
+		return false
+	}
+	if json.Unmarshal(body, &via); via.Via == "hub" { // the person chose to send it through the hub
 		return false
 	}
 	l := m.directList(rem.ID)
@@ -92,16 +112,26 @@ func (m *Manager) tryDirect(w http.ResponseWriter, rem Remote, body []byte) bool
 	if err != nil {
 		return false
 	}
+	wctx, wcancel := context.WithTimeout(context.Background(), 4*time.Second)
+	cur, _ := wifinet.Current(wctx)
+	wcancel()
 	d := &m.direct
 	d.mu.Lock()
-	if t, ok := d.miss[cmd.DeviceID]; ok && time.Since(t) < time.Minute {
-		d.mu.Unlock()
-		return false // away from it a moment ago: don't wait again
-	}
+	missed := !d.miss[cmd.DeviceID].IsZero() && time.Since(d.miss[cmd.DeviceID]) < time.Minute
 	if ip := d.ips[dd.Config.RemoteID]; ip != "" {
 		dd.Config.Address = ip // where it is on this Wi-Fi (another house has other addresses)
 	}
 	d.mu.Unlock()
+	// on its Wi-Fi? The networks it was seen on say it at once.
+	verdict, last := wifinet.Place(dd.Networks, cur, dd.Config.Address)
+	if verdict == wifinet.Away {
+		away(w, dd, cur, last, "elsewhere")
+		return true
+	}
+	if missed { // it didn't answer here a moment ago: don't wait again
+		away(w, dd, cur, last, "no_answer")
+		return true
+	}
 	var man *plugin.Manifest
 	for _, p := range m.Local.Plugins() {
 		if p.ID == dd.Config.Plugin {
@@ -119,8 +149,9 @@ func (m *Manager) tryDirect(w http.ResponseWriter, rem Remote, body []byte) bool
 		}
 		d.miss[cmd.DeviceID] = time.Now()
 		d.mu.Unlock()
-		m.log("info", fmt.Sprintf("%s not reached directly (%v): asking the hub", dd.Config.Name, err))
-		return false
+		m.log("info", fmt.Sprintf("%s didn't answer on %s: %v", dd.Config.Name, cur.Label(), err))
+		away(w, dd, cur, last, "no_answer")
+		return true
 	}
 	d.mu.Lock()
 	delete(d.miss, cmd.DeviceID)
@@ -128,7 +159,7 @@ func (m *Manager) tryDirect(w http.ResponseWriter, rem Remote, body []byte) bool
 	order := actlog.Order{Type: "cmd", ID: fmt.Sprintf("%s/%d", rem.PhoneID, start.UnixNano()), Peer: rem.PhoneID, TS: start.Unix(),
 		Device: cmd.DeviceID, Capability: cmd.Capability, Action: cmd.Action, Params: cmd.Params, Exec: "self"}
 	res := actlog.Result{Type: "res", ID: order.ID, By: rem.PhoneID, Route: "direct-lan", Result: "ok", State: flatState(st), TS: time.Now().Unix()}
-	m.reportDirect(bus.DirectDone{Order: order, Result: res})
+	m.reportDirect(bus.DirectDone{Order: order, Result: res, Net: cur})
 	writeJSON(w, map[string]any{"ok": true, "route": "direct", "state": st})
 	return true
 }

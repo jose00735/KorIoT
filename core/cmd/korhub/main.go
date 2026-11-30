@@ -33,6 +33,7 @@ import (
 	"github.com/jose00735/koriot/core/hub"
 	"github.com/jose00735/koriot/core/people"
 	"github.com/jose00735/koriot/core/plugin"
+	"github.com/jose00735/koriot/core/wifinet"
 	"github.com/jose00735/koriot/plugins"
 )
 
@@ -143,7 +144,7 @@ func main() {
 			log.Printf("plugin: %v", e)
 		}
 	}
-	h, err := hub.New(hub.Options{DataDir: *data, Plugins: ms, ID: id.ID, Name: id.Name, Role: "leader",
+	h, err := hub.New(hub.Options{DataDir: *data, Plugins: ms, ID: id.ID, Name: id.Name, Role: "leader", WiFi: wifinet.Current,
 		Logf: func(f string, a ...any) { log.Printf(f, a...) }})
 	if err != nil {
 		log.Fatalf("hub: %v", err)

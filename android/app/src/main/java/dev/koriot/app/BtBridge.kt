@@ -5,11 +5,15 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -22,6 +26,7 @@ import java.util.UUID
  *
  *   "<token> connect <MAC> <channel>\n" → "ok\n", then the RFCOMM bytes both ways
  *   "<token> paired\n"                  → "ok [{"name":…,"mac":…}]\n"
+ *   "<token> wifi\n"                    → "ok {"wifi":true,"ssid":…,"bssid":…,"ip":…,"prefix":24}\n"
  *
  * Errors answer "err <message>\n". The token keeps other apps out.
  */
@@ -66,6 +71,10 @@ class BtBridge(private val ctx: Context) {
             val parts = readLine(inp).split(" ")
             fun answer(s: String) { out.write((s + "\n").toByteArray()); out.flush() }
             if (parts.size < 2 || parts[0] != token) { answer("err not allowed"); return }
+            if (parts[1] == "wifi") {
+                try { answer("ok ${wifiInfo()}") } catch (e: Exception) { answer("err ${e.message}") }
+                return
+            }
             val bt = adapter
             if (bt == null) { answer("err this phone has no Bluetooth"); return }
             try {
@@ -107,6 +116,34 @@ class BtBridge(private val ctx: Context) {
                 try { answer("err ${e.message}") } catch (_: Exception) {}
             }
         }
+    }
+
+    /**
+     * The network the phone is on: Wi-Fi name and access point (they need the
+     * location permission, and location turned on), and the subnet.
+     */
+    @Suppress("DEPRECATION")
+    private fun wifiInfo(): JSONObject {
+        val o = JSONObject()
+        val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return o
+        val net = cm.activeNetwork
+        val caps = cm.getNetworkCapabilities(net)
+        val onWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        o.put("wifi", onWifi)
+        o.put("cellular", caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true)
+        if (!onWifi) return o
+        cm.getLinkProperties(net)?.linkAddresses?.firstOrNull { it.address is Inet4Address }?.let {
+            o.put("ip", it.address.hostAddress).put("prefix", it.prefixLength)
+        }
+        try {
+            val wi = ctx.applicationContext.getSystemService(WifiManager::class.java)?.connectionInfo
+            var ssid = wi?.ssid?.trim('"') ?: ""
+            if (ssid == "<unknown ssid>") ssid = ""
+            var bssid = wi?.bssid ?: ""
+            if (bssid == "02:00:00:00:00:00") bssid = ""
+            o.put("ssid", ssid).put("bssid", bssid)
+        } catch (_: SecurityException) {}
+        return o
     }
 
     private fun pipe(bs: BluetoothSocket, sock: Socket) {

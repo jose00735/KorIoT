@@ -78,8 +78,10 @@ class MainActivity : AppCompatActivity() {
         fastestRefresh()
         ViewCompat.requestApplyInsets(root)
         rootView = root
-        // notifications, and "Nearby devices" for Bluetooth speakers
-        val ask = mutableListOf<String>()
+        // notifications, "Nearby devices" for Bluetooth speakers, and location:
+        // Android shows the Wi-Fi's name (to know which devices are on this
+        // Wi-Fi) only to apps with it
+        val ask = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         if (Build.VERSION.SDK_INT >= 33) ask += Manifest.permission.POST_NOTIFICATIONS
         if (Build.VERSION.SDK_INT >= 31) ask += Manifest.permission.BLUETOOTH_CONNECT
         ask.removeAll { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }

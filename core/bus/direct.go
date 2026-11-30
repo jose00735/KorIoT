@@ -38,6 +38,12 @@ type (
 		Config store.DeviceConfig `json:"config"` // with its local key
 		Allow  []string           `json:"allow"`
 		Hours  *grants.Hours      `json:"hours,omitempty"`
+		// Relay: may the hub pass on this person's orders when the phone is away
+		// (allow, ask, deny), so the phone can tell them before sending.
+		Relay string `json:"relay"`
+		// Networks: where the device was seen, so the phone knows at once
+		// whether it is on the device's Wi-Fi.
+		Networks []model.Seen `json:"networks,omitempty"`
 	}
 	// DirectList is what one phone may control itself.
 	DirectList struct {
@@ -63,6 +69,7 @@ type (
 	DirectDone struct {
 		Order  actlog.Order  `json:"order"`
 		Result actlog.Result `json:"result"`
+		Net    model.WiFi    `json:"net"` // the phone's Wi-Fi when it did it
 	}
 )
 
@@ -87,7 +94,7 @@ func directDevices(p []grants.Grant, cfg store.Config) []DirectDevice {
 			}
 			if covered {
 				seen[d.ID] = true
-				out = append(out, DirectDevice{Config: d, Allow: g.Allow, Hours: g.Hours})
+				out = append(out, DirectDevice{Config: d, Allow: g.Allow, Hours: g.Hours, Relay: g.RelayMode()})
 			}
 		}
 	}
@@ -111,6 +118,11 @@ func (b *HubBus) publishDirect() {
 		ds := directDevices(p.Grants, cfg)
 		if len(ds) == 0 {
 			continue
+		}
+		for i := range ds {
+			if d, ok := b.H.Device(ds[i].Config.ID); ok {
+				ds[i].Networks = d.Networks
+			}
 		}
 		u := DirectUser{User: p.ID, Name: p.Name}
 		for _, d := range ds {
@@ -185,6 +197,8 @@ func (b *HubBus) onDirectDone(host string, d DirectDone) {
 	}
 	if !dec.OK {
 		d.Result.Result = "reported by a phone not allowed to act directly: " + dec.Reason
+	} else if d.Result.Result == "ok" {
+		b.H.Saw(d.Order.Device, d.Net, host) // the device is on that phone's Wi-Fi
 	}
 	if b.Guard != nil && b.Guard.Log != nil {
 		b.Guard.Log.AddOrder(d.Order)

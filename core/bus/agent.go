@@ -12,6 +12,7 @@ import (
 
 	"github.com/jose00735/koriot/core/driver"
 	"github.com/jose00735/koriot/core/hub"
+	"github.com/jose00735/koriot/core/model"
 	"github.com/jose00735/koriot/core/netlog"
 	"github.com/jose00735/koriot/core/plugin"
 	"github.com/jose00735/koriot/core/store"
@@ -34,6 +35,8 @@ type Agent struct {
 	Logf   func(format string, a ...any)
 	// OnDirect gets the devices this phone may control itself (see direct.go).
 	OnDirect func(DirectList)
+	// WiFi tells which network the phone is on (wifinet.Current).
+	WiFi func(ctx context.Context) (model.WiFi, error)
 
 	mu      sync.Mutex
 	ctx     context.Context
@@ -283,6 +286,11 @@ func (a *Agent) ReportNearby() {
 		if b != nil {
 			n.BT = b
 		}
+	}
+	if a.WiFi != nil {
+		ctx, cancel := context.WithTimeout(a.ctx, 5*time.Second)
+		n.Net, _ = a.WiFi(ctx)
+		cancel()
 	}
 	a.publish("nearby", n, true)
 }

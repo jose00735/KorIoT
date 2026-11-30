@@ -33,7 +33,7 @@ import (
 )
 
 // Version of the core.
-const Version = "0.18.0"
+const Version = "0.19.0"
 
 // Options configure a hub.
 type Options struct {
@@ -43,6 +43,8 @@ type Options struct {
 	Name    string                      // e.g. "This PC", "Raspberry Pi"
 	Role    string                      // "leader" or "standby" (connections closed; a remote hub leads)
 	Logf    func(format string, a ...any)
+	// WiFi tells which network the hub is on (wifinet.Current); nil: unknown.
+	WiFi func(ctx context.Context) (model.WiFi, error)
 }
 
 // Info describes a running hub.
@@ -54,6 +56,8 @@ type Info struct {
 	Platform  string    `json:"platform"`
 	StartedAt time.Time `json:"started_at"`
 	Drivers   []string  `json:"drivers"`
+	// Net is the network the hub is on (Wi-Fi name and access point, subnet).
+	Net *model.WiFi `json:"net,omitempty"`
 }
 
 type devRT struct {
@@ -84,6 +88,8 @@ type Hub struct {
 	nextSub int
 	wg      sync.WaitGroup
 	kick    chan struct{}
+	book    *netBook   // where devices were seen
+	here    model.WiFi // the network the hub is on
 }
 
 // New opens the hub's data directory.
@@ -102,7 +108,7 @@ func New(o Options) (*Hub, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &Hub{opts: o, store: st, hist: hr, devs: map[string]*devRT{}, subs: map[int]chan model.Event{}, kick: make(chan struct{}, 1)}
+	h := &Hub{opts: o, store: st, hist: hr, devs: map[string]*devRT{}, subs: map[int]chan model.Event{}, kick: make(chan struct{}, 1), book: openBook(o.DataDir)}
 	h.net = &netlog.Log{
 		OnTrace: func(t netlog.Trace) {
 			h.publish(model.Event{Type: model.EvTrace, DeviceID: t.Device, Time: t.Time, Data: t})
@@ -121,9 +127,10 @@ func New(o Options) (*Hub, error) {
 func (h *Hub) Start() {
 	h.ctx, h.cancel = context.WithCancel(context.Background())
 	h.reconcile()
-	h.wg.Add(2)
+	h.wg.Add(3)
 	go h.loop()
 	go h.discoverLoop()
+	go h.netLoop()
 	h.hist.Prune(time.Now())
 	h.kickDiscovery()
 }
@@ -421,7 +428,11 @@ func (h *Hub) onOnline(id string, rt *devRT, on bool, err error) {
 	} else if on {
 		rt.lastErr = ""
 	}
+	here, local := h.here, rt.route == "local"
 	h.mu.Unlock()
+	if on && local && here.Known() && h.book.saw(id, here, "hub", time.Now()) { // reached on the hub's own network
+		h.publish(model.Event{Type: EvNetworks, DeviceID: id, Time: time.Now()})
+	}
 	h.publishDevice(id)
 }
 
@@ -485,6 +496,7 @@ func (h *Hub) Devices() []model.Device {
 		if m := h.opts.Plugins[dc.Plugin]; m != nil {
 			d.Kind, d.Driver, d.Capabilities, d.Demo = m.Kind, m.Driver, m.CapabilityTypes(), m.Driver == "sim"
 		}
+		d.Networks = h.book.of(dc.ID)
 		if dc.Disabled {
 			d.Meta["error"] = "disabled"
 		} else if h.info.Role != "leader" {
@@ -505,6 +517,7 @@ func (h *Hub) snapshot(rt *devRT) model.Device {
 	if rt.lastErr != "" {
 		d.Meta["error"] = rt.lastErr
 	}
+	d.Networks = h.book.of(d.ID)
 	return d
 }
 

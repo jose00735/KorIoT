@@ -374,7 +374,7 @@ func (b *HubBus) watch() {
 			if !ok {
 				return
 			}
-			if e.Type == model.EvPeople || e.Type == "config" { // who may act directly, and with which keys
+			if e.Type == model.EvPeople || e.Type == "config" || e.Type == hub.EvNetworks { // who may act directly, with which keys, seen where
 				b.publishDirect()
 				continue
 			}

@@ -14,6 +14,7 @@ import (
 	"github.com/jose00735/koriot/core/bus"
 	"github.com/jose00735/koriot/core/driver/samsungspp"
 	"github.com/jose00735/koriot/core/plugin"
+	"github.com/jose00735/koriot/core/wifinet"
 )
 
 // The phone side of hosted devices (core/bus/hosted.go): while this phone
@@ -128,7 +129,8 @@ func (m *Manager) startAgent(rem Remote, hs bus.Hosting, have []byte) bool {
 	hubID := rem.ID
 	a := &bus.Agent{Hosting: hs, LAN: lan, Token: rem.Token, Name: m.phoneName(), Plugins: ps, Nearby: m.nearby,
 		Logf:     func(f string, x ...any) { m.log("info", fmt.Sprintf(f, x...)) },
-		OnDirect: func(l bus.DirectList) { m.onDirect(hubID, l); m.flushDirect() }}
+		OnDirect: func(l bus.DirectList) { m.onDirect(hubID, l); m.flushDirect() },
+		WiFi:     wifinet.Current}
 	a.Start()
 	m.mu.Lock()
 	m.agent, m.agentFor = a, rem.ID

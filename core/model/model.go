@@ -120,6 +120,44 @@ type Device struct {
 	Meta         map[string]string `json:"meta,omitempty"`
 	UpdatedAt    time.Time         `json:"updated_at"`
 	OnSince      *time.Time        `json:"on_since,omitempty"` // when the switch last turned on
+	// Networks: the Wi-Fi networks where the device was last seen (by the
+	// hub or by a phone), newest first.
+	Networks []Seen `json:"networks,omitempty"`
+}
+
+// WiFi is the network one machine is on right now.
+type WiFi struct {
+	SSID     string `json:"ssid,omitempty"`   // the Wi-Fi's name
+	BSSID    string `json:"bssid,omitempty"`  // the access point's MAC (one per router or mesh node)
+	Subnet   string `json:"subnet,omitempty"` // "192.168.1.0/24"
+	OnWiFi   bool   `json:"wifi,omitempty"`
+	Wired    bool   `json:"wired,omitempty"`
+	Cellular bool   `json:"cellular,omitempty"` // mobile data, no Wi-Fi
+}
+
+// Known reports whether anything identifies the network.
+func (w WiFi) Known() bool { return w.SSID != "" || w.BSSID != "" || w.Subnet != "" || w.Cellular }
+
+// Label is how people know the network: its name, or what it is.
+func (w WiFi) Label() string {
+	switch {
+	case w.SSID != "":
+		return w.SSID
+	case w.Cellular && !w.OnWiFi:
+		return "mobile data"
+	case w.Wired && w.Subnet != "":
+		return "the wired network " + w.Subnet
+	case w.Subnet != "":
+		return "the network " + w.Subnet
+	}
+	return "an unknown network"
+}
+
+// Seen is a network where something was seen, by whom and when.
+type Seen struct {
+	WiFi
+	By string `json:"by"` // hub, or a phone's id
+	At int64  `json:"at"`
 }
 
 // Has reports whether the device exposes a capability.

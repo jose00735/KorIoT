@@ -31,6 +31,7 @@ import (
 
 	"github.com/jose00735/koriot/core/driver"
 	"github.com/jose00735/koriot/core/identity"
+	"github.com/jose00735/koriot/core/model"
 	"github.com/jose00735/koriot/core/plugin"
 	"github.com/jose00735/koriot/core/store"
 )
@@ -96,6 +97,7 @@ type (
 		BT     []map[string]any `json:"bt"`   // paired Bluetooth devices
 		Hosted []string         `json:"hosted,omitempty"`
 		Seen   int64            `json:"seen,omitempty"` // when the hub got it
+		Net    model.WiFi       `json:"net"`            // the phone's Wi-Fi then
 	}
 	// Hosting is what a phone needs to host devices: its key and the relays.
 	Hosting struct {
@@ -379,6 +381,16 @@ func (b *HubBus) onHost(m Message) {
 		}
 		b.nearby[host] = n
 		b.mu.Unlock()
+		if n.Net.Known() { // the configured devices it found are on the phone's Wi-Fi
+			for _, f := range n.WiFi {
+				gw, _ := f["gwId"].(string)
+				for _, dc := range b.H.Config().Devices {
+					if gw != "" && dc.RemoteID == gw {
+						b.H.Saw(dc.ID, n.Net, host)
+					}
+				}
+			}
+		}
 	case len(parts) == 4 && parts[1] == "dev":
 		hmu.Lock()
 		c := hconns[host+"/"+parts[2]]

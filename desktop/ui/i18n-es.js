@@ -100,4 +100,10 @@ window.KOR_ES = {
   "The owner didn't allow it.": "El dueño no lo permitió.",
   "The owner didn't answer in 2 minutes. Try again, or use it from its own Wi-Fi.": "El dueño no respondió en 2 minutos. Inténtalo de nuevo o úsalo desde su propio Wi-Fi.",
   "The device did not take the command.": "El dispositivo no recibió la orden.",
+  "The hub (or a family phone near it) can pass your order on.": "El hub (o un teléfono de la familia que esté cerca) puede pasar tu orden.",
+  "The owner allows each order passed on for you: they get a request.": "El dueño permite cada orden que se pase por ti: le llega una solicitud.",
+  "The owner lets you use it only on its own Wi-Fi.": "El dueño te deja usarlo solo en su propio Wi-Fi.",
+  "Send Through the Hub": "Enviar por el hub", "Ask the Owner": "Pedírselo al dueño", "Cancel": "Cancelar", "OK": "OK",
+  "just now": "justo ahora", "It was last seen on the Wi-Fi": "Se vio por última vez en el Wi-Fi", "It didn't answer on": "No respondió en",
+  "This phone is on": "Este teléfono está en", "It isn't on the network this phone is on.": "No está en la red de este teléfono.", "mobile data": "datos móviles", "an unknown network": "una red desconocida",
 };
