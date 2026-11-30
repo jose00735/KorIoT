@@ -107,6 +107,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         // back from the camera or another app: the status bar must not cover the toolbar
         rootView?.let { ViewCompat.requestApplyInsets(it) }
+        // the screen may have slept for hours: show what the hub has now
+        if (::web.isInitialized) web.evaluateJavascript("window.korResume && window.korResume()", null)
     }
 
     override fun onNewIntent(intent: Intent) {

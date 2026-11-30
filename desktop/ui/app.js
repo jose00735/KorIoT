@@ -196,12 +196,26 @@ function renderToolbar() {
   $$('.tx[data-act="terminal"]').forEach((b) => b.classList.toggle("on", S.termOpen));
 }
 
+// On phones the toolbar's height changes with the profile (one row for
+// family members, two for hubs): drop the menu right under its button.
+function placeMenu(m, btn) {
+  const pop = m.querySelector(".menu-pop");
+  if (!pop || !document.body.classList.contains("shell-phone")) return;
+  const r = btn.getBoundingClientRect();
+  pop.style.top = `${Math.round(r.bottom + 4)}px`;
+  pop.style.maxHeight = `${Math.max(160, window.innerHeight - r.bottom - 16)}px`;
+  pop.style.right = "auto";
+  pop.style.left = "0px";
+  const w = pop.offsetWidth, vw = document.documentElement.clientWidth;
+  pop.style.left = `${Math.round(Math.min(Math.max(6, r.left), vw - w - 6))}px`;
+}
+
 document.addEventListener("click", (ev) => {
   const menuBtn = ev.target.closest(".menu-btn");
   if (menuBtn) {
     const m = menuBtn.parentElement; const was = m.classList.contains("open");
     $$(".menu").forEach((x) => x.classList.remove("open"));
-    if (!was) m.classList.add("open");
+    if (!was) { m.classList.add("open"); placeMenu(m, menuBtn); }
     return;
   }
   if ($(".menu.open") && !ev.target.closest(".menu-pop")) $$(".menu").forEach((x) => x.classList.remove("open"));

@@ -157,6 +157,7 @@ const (
 	EvRule        = "rule.fired"
 	EvTrace       = "trace"  // a readable step: command, device frame, cloud call
 	EvPacket      = "packet" // bytes sent to or received from a device
+	EvPeople      = "people" // someone joined, left, or their permissions changed
 )
 
 // Event is something that happened in the hub.

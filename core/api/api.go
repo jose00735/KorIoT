@@ -206,6 +206,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
+			if who := whoOf(r); !who.Owner() && s.People != nil {
+				// permissions change while the stream is open: check them now
+				fresh, ok := s.People.Fresh(who)
+				if !ok {
+					return // removed, or this phone was signed out
+				}
+				r = r.WithContext(withWho(r.Context(), fresh))
+			}
 			if e.DeviceID != "" && !s.canSee(r, e.DeviceID) {
 				continue
 			}

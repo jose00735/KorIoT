@@ -87,6 +87,9 @@ const Home = (() => {
         return;
       }
       case "config": case "hub.role": return reload();
+      case "people": // joined, left, or permissions changed: members see their new devices now
+        reload();
+        return;
       case "trace":
       case "packet":
         if (window.KorConsole) window.KorConsole.hubEvent(e);
@@ -107,6 +110,19 @@ const Home = (() => {
   }
 
   function reconnectAfterSwitch() { connect(); reload(); }
+
+  // Back to the app (phone woke up, window shown again): the stream may have
+  // been cut while away, so reconnect it and show what the hub has now.
+  let lastResume = 0;
+  function resume() {
+    const now = Date.now();
+    if (now - lastResume < 3000) return;
+    lastResume = now;
+    if (!H.es || H.es.readyState === 2) connect();
+    reload();
+  }
+  window.korResume = resume;
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") resume(); });
 
   // ---------------- chrome: toolbar, sidebar, tabs ----------------
   function toolbar() {

@@ -137,6 +137,33 @@ func (s *Store) ByToken(tok string) (Who, bool) {
 	return Who{}, false
 }
 
+// Fresh reads a person's current permissions again (a live stream keeps the
+// Who it started with). False when they or that phone were removed.
+func (s *Store) Fresh(w Who) (Who, bool) {
+	if w.Person == nil {
+		return w, true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.f.People {
+		p := &s.f.People[i]
+		if p.ID != w.Person.ID {
+			continue
+		}
+		cp := *p
+		if w.Phone == nil {
+			return Who{Person: &cp}, true
+		}
+		for j := range p.Phones {
+			if p.Phones[j].ID == w.Phone.ID {
+				ph := p.Phones[j]
+				return Who{Person: &cp, Phone: &ph}, true
+			}
+		}
+	}
+	return Who{}, false
+}
+
 // List returns everyone, tokens hidden.
 func (s *Store) List() []Person {
 	s.mu.Lock()

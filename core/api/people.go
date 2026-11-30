@@ -242,6 +242,7 @@ func (s *Server) peopleRoutes(m *http.ServeMux) {
 			fail(w, http.StatusForbidden, err)
 			return
 		}
+		s.H.Notify(model.EvPeople) // the owner's People screen shows the new phone
 		info := s.H.Info()
 		out := map[string]any{"hub": info.ID, "hub_name": info.Name, "home": s.H.Config().Home.Name, "token": ph.Token, "person": p.ID, "name": p.Name, "role": p.Role, "phone": ph.ID}
 		if s.HubKey != nil {
@@ -295,6 +296,7 @@ func (s *Server) peopleRoutes(m *http.ServeMux) {
 			fail(w, http.StatusBadRequest, err)
 			return
 		}
+		s.H.Notify(model.EvPeople) // their phones show the new permissions now
 		writeJSON(w, p)
 	})
 	m.HandleFunc("DELETE /people/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -302,6 +304,7 @@ func (s *Server) peopleRoutes(m *http.ServeMux) {
 			fail(w, http.StatusBadRequest, err)
 			return
 		}
+		s.H.Notify(model.EvPeople)
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 	m.HandleFunc("POST /people/{id}/end-sessions", func(w http.ResponseWriter, r *http.Request) {
@@ -311,6 +314,7 @@ func (s *Server) peopleRoutes(m *http.ServeMux) {
 			fail(w, http.StatusBadRequest, err)
 			return
 		}
+		s.H.Notify(model.EvPeople)
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 }

@@ -33,7 +33,7 @@ import (
 )
 
 // Version of the core.
-const Version = "0.16.0"
+const Version = "0.16.1"
 
 // Options configure a hub.
 type Options struct {
@@ -748,6 +748,12 @@ func (h *Hub) publish(e model.Event) {
 		default: // slow reader: drop, it will resync from /state
 		}
 	}
+}
+
+// Notify tells every open stream that something outside the hub changed
+// (people and their permissions): screens reload what they show.
+func (h *Hub) Notify(typ string) {
+	h.publish(model.Event{Type: typ, Time: time.Now()})
 }
 
 func (h *Hub) publishDevice(id string) {

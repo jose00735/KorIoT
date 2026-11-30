@@ -13,7 +13,7 @@ import (
 // BTDevice is a paired Bluetooth device and what KorIoT can do with it.
 type BTDevice struct {
 	samsungspp.Paired
-	Plugin     string `json:"plugin,omitempty"`     // a plugin that drives it
+	Plugin     string `json:"plugin,omitempty"` // a plugin that drives it
 	PluginName string `json:"plugin_name,omitempty"`
 	Configured string `json:"configured,omitempty"` // the KorIoT device already using it
 }
