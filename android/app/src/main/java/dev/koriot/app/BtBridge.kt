@@ -73,7 +73,11 @@ class BtBridge(private val ctx: Context) {
                 when (parts[1]) {
                     "paired" -> {
                         val arr = JSONArray()
-                        for (d in bt.bondedDevices) arr.put(JSONObject().put("name", d.name ?: "").put("mac", d.address))
+                        for (d in bt.bondedDevices) {
+                            // isConnected() is hidden API; when it's missing the device is just listed
+                            val on = try { d.javaClass.getMethod("isConnected").invoke(d) as? Boolean ?: false } catch (e: Exception) { false }
+                            arr.put(JSONObject().put("name", d.name ?: "").put("mac", d.address).put("connected", on))
+                        }
                         answer("ok $arr")
                     }
                     "connect" -> {

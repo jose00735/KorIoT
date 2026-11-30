@@ -744,9 +744,10 @@ function renderFilters() {
 function openTerm() {
   const q = $("#quake");
   if (S.termOpen) return;
-  S.termOpen = true; q.hidden = false; q.classList.add("hiding");
+  S.termOpen = true;
+  rerenderTerm(); renderToolbar(); // content first, then a pure transform slide
+  q.hidden = false; q.classList.add("hiding");
   requestAnimationFrame(() => requestAnimationFrame(() => q.classList.remove("hiding")));
-  rerenderTerm(); renderToolbar();
   setTimeout(() => $("#q-input").focus(), 60);
 }
 function closeTerm() {

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"syscall"
 	"unsafe"
@@ -79,6 +80,12 @@ func framelessProc(hwnd, msg, wp, lp uintptr) uintptr {
 // By default the window is frameless: the Mavericks traffic lights are its only
 // close/minimize/zoom controls. nativeFrame keeps the Windows title bar.
 func openWindow(url, dataRoot string, nativeFrame bool) bool {
+	// Smooth animations: use the GPU even on drivers Edge is unsure about, and
+	// rasterize on it (the sheets, the console and the terminal slide on
+	// their own GPU layers).
+	if os.Getenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") == "" {
+		os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy")
+	}
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
 		AutoFocus: true,

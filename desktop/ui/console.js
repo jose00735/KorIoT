@@ -171,9 +171,10 @@
   // ---------- open / close ----------
   function open() {
     const c = el("console"); if (C.open) return;
-    C.open = true; c.hidden = false; c.classList.add("hiding");
-    requestAnimationFrame(() => requestAnimationFrame(() => c.classList.remove("hiding")));
-    layout(); load(); toolbar();
+    C.open = true; layout(); toolbar();
+    // fill it first (briefly), then slide: rendering during the slide drops frames
+    const go = () => { c.hidden = false; c.classList.add("hiding"); requestAnimationFrame(() => requestAnimationFrame(() => c.classList.remove("hiding"))); };
+    Promise.race([load(), new Promise((r) => setTimeout(r, 120))]).then(go);
   }
   function close() {
     const c = el("console"); if (!C.open) return;

@@ -7,7 +7,7 @@ window.KOR_ES = {
   "Close": "Cerrar", "Minimize": "Minimizar", "Zoom": "Ampliar", "Find Tuya devices on your Wi-Fi": "Buscar dispositivos Tuya en tu Wi-Fi",
   "Scan the Network…": "Buscar en la red…", "Scan the Network": "Buscar en la red", "Settings…": "Ajustes…", "Settings": "Ajustes",
   "Capture Logs…": "Capturar registros…", "Capture Logs": "Capturar registros", "Ready": "Listo",
-  "Devices": "Dispositivos", "Energy": "Energía", "Automations": "Automatizaciones", "People": "Personas", "Hubs": "Hubs",
+  "Devices": "Dispositivos", "Energy": "Energía", "Automations": "Rutinas", "People": "Personas", "Hubs": "Hubs",
   "Home": "Casa", "All Devices": "Todos los dispositivos", "Whole Home": "Toda la casa", "No Room": "Sin habitación", "No room": "Sin habitación",
   "Living room": "Sala", "Bedroom": "Habitación", "Kitchen": "Cocina", "Show": "Mostrar", "Hide": "Ocultar",
   "This PC": "Este PC", "This phone": "Este teléfono", "The hub": "El hub",
@@ -43,7 +43,7 @@ window.KOR_ES = {
   "Loading the last 24 hours…": "Cargando las últimas 24 horas…",
   // automations
   "The home's owner sets these up; they are shown here so you know what happens to your devices.": "Las configura el dueño de la casa; se muestran aquí para que sepas qué pasa con tus dispositivos.",
-  "No automations for your devices": "No hay automatizaciones para tus dispositivos",
+  "No automations for your devices": "No hay rutinas para tus dispositivos",
   "When the home's owner schedules one of your devices, it appears here.": "Cuando el dueño de la casa programe uno de tus dispositivos, aparecerá aquí.",
   "Name": "Nombre", "What it does": "Qué hace",
   // scan
@@ -66,7 +66,7 @@ window.KOR_ES = {
   "Run my home": "Manejar mi casa", "This phone controls your devices, on its own or together with your PC.": "Este teléfono controla tus dispositivos, solo o junto con tu PC.",
   "Join a home I was invited to": "Unirme a una casa a la que me invitaron", "Use the devices a family member or landlord shares with you.": "Usa los dispositivos que un familiar o el arrendador comparte contigo.",
   "This PC runs your home": "Este PC maneja tu casa", "This phone runs your home": "Este teléfono maneja tu casa",
-  "It controls your devices, keeps the energy history and runs the automations. People, hubs and the Lab are managed from here too.": "Controla tus dispositivos, guarda el historial de energía y ejecuta las automatizaciones. Desde aquí también se manejan las personas, los hubs y el Laboratorio.",
+  "It controls your devices, keeps the energy history and runs the automations. People, hubs and the Lab are managed from here too.": "Controla tus dispositivos, guarda el historial de energía y ejecuta las rutinas. Desde aquí también se manejan las personas, los hubs y el Laboratorio.",
   "It controls your devices and keeps the energy history. Everything but the Lab, which lives on the PC.": "Controla tus dispositivos y guarda el historial de energía. Todo menos el Laboratorio, que está en el PC.",
   "Your home's name": "Nombre de tu casa", "Phones and family": "Teléfonos y familia",
   "Your phone can work through this PC and stand in when it's off. Family members join with a QR code you make in People.": "Tu teléfono puede trabajar a través de este PC y reemplazarlo cuando esté apagado. Tu familia se une con un código QR que creas en Personas.",
@@ -84,6 +84,13 @@ window.KOR_ES = {
   // join sheet
   "Join a home": "Unirme a una casa", "Not Now": "Ahora no", "Couldn't join.": "No se pudo unir.",
   "Join the home that sent this invite? This phone will use the devices its owner shares with you.": "¿Unirte a la casa que envió esta invitación? Este teléfono usará los dispositivos que su dueño comparta contigo.",
+  // joining, hosting
+  "The invite is incomplete: ask for a new QR code": "La invitación está incompleta: pide un código QR nuevo",
+  "This invite was used already or expired: ask for a new QR code": "Esta invitación ya se usó o venció: pide un código QR nuevo",
+  "That is not a KorIoT invite (it starts with koriot://join?)": "Eso no es una invitación de KorIoT (empieza por koriot://join?)",
+  "This phone tells the home which devices are near it. If the owner adds one, this phone passes on the owner's orders to it.": "Este teléfono le dice a la casa qué dispositivos tiene cerca. Si el dueño agrega uno, este teléfono le pasa sus órdenes.",
+  "Not connected to the home right now.": "Ahora mismo no está conectado a la casa.",
+  "connected": "conectado",
   // common errors
   "the speaker isn't connected over Bluetooth yet": "el parlante aún no está conectado por Bluetooth",
   "not allowed": "no permitido",

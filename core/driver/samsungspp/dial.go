@@ -86,8 +86,9 @@ func bridgeDial(ctx context.Context, addr, token, mac string, channel int) (io.R
 
 // Paired is a Bluetooth device the hub's machine is paired with.
 type Paired struct {
-	Name string `json:"name"`
-	MAC  string `json:"mac"`
+	Name      string `json:"name"`
+	MAC       string `json:"mac"`
+	Connected bool   `json:"connected,omitempty"`
 }
 
 // PairedDevices lists the Bluetooth devices this machine is paired with:

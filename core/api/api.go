@@ -40,6 +40,9 @@ type Server struct {
 	Bus func() *bus.HubBus
 	// HubKey is the hub's public key (P-256): phones seal their log captures to it.
 	HubKey func() []byte
+	// EnsureShare offers the hub to phones on the home network (inviting
+	// someone turns it on).
+	EnsureShare func() error
 }
 
 // Handler returns the routes, relative to wherever it is mounted.

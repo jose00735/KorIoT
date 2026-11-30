@@ -138,6 +138,8 @@ func (m *Manager) setupRoutes(mux *http.ServeMux) {
 			"active": ds.Active, "remotes": rs, "log": ring, "time": time.Now().Unix()})
 	})
 
+	mux.HandleFunc("GET /hosting", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, m.HostingState()) })
+
 	// seal a log capture to the hub this phone works through
 	mux.HandleFunc("POST /logs/seal", func(w http.ResponseWriter, r *http.Request) {
 		var b struct{ Data string }

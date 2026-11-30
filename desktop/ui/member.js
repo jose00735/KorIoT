@@ -80,8 +80,9 @@ window.Member = (() => {
   }
 
   async function settings() {
-    let su = {};
+    let su = {}, hs = {};
     try { su = await dapi("/setup"); } catch { /* older */ }
+    try { hs = await dapi("/hosting"); } catch { /* older */ }
     const s = su.setup || {};
     localDialog(sheet("app", "Settings", `<div class="form-grid">
         <label class="field"><span>Your name</span><input class="input" id="st-name" value="${esc(s.name || "")}" autocomplete="given-name" spellcheck="false"></label>
@@ -91,6 +92,7 @@ window.Member = (() => {
       <div class="h-empty-btns"><button class="btn" id="st-logs">${R.on ? "Stop and Save the Log" : "Capture Logs…"}</button></div>
       <div class="group-title">This home</div>
       <p class="muted">You use ${esc(su.home || "this home")} with the devices its owner shares with you.</p>
+      <p class="muted">${hs.running ? (hs.hosted && hs.hosted.length ? `This phone reaches ${hs.hosted.length} ${hs.hosted.length === 1 ? "device" : "devices"} near it for the home, and passes on the owner's orders to them.` : "This phone tells the home which devices are near it. If the owner adds one, this phone passes on the owner's orders to it.") : ""}${hs.running && !hs.connected ? " " + I18n.t("Not connected to the home right now.") : ""}</p>
       <div class="h-empty-btns"><button class="btn danger" id="st-leave">Leave This Home…</button></div>`,
       `<button class="btn" id="st-cancel">Cancel</button><button class="btn primary" id="st-save">Save</button>`, "hform"),
       (d, close) => {

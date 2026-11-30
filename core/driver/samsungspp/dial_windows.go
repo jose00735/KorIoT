@@ -156,10 +156,16 @@ func nativePaired(ctx context.Context) ([]Paired, error) {
 	if err := bth.Load(); err != nil {
 		return nil, fmt.Errorf("%w (%v)", ErrNoBluetooth, err)
 	}
-	// BLUETOOTH_DEVICE_SEARCH_PARAMS (32 bytes on 32- and 64-bit Windows): dwSize, fReturnAuthenticated,
-	// fReturnRemembered, fReturnUnknown, fReturnConnected, fIssueInquiry, cTimeoutMultiplier, hRadio
-	var sp [32]byte
-	binary.LittleEndian.PutUint32(sp[0:], uint32(len(sp)))
+	// BLUETOOTH_DEVICE_SEARCH_PARAMS: dwSize, fReturnAuthenticated, fReturnRemembered,
+	// fReturnUnknown, fReturnConnected, fIssueInquiry (DWORDs), cTimeoutMultiplier
+	// (a byte), then hRadio, a HANDLE aligned to its size: 40 bytes on 64-bit
+	// Windows, 32 on 32-bit. A wrong dwSize answers ERROR_REVISION_MISMATCH.
+	var sp [40]byte
+	spSize := 40 // handle at offset 32
+	if unsafe.Sizeof(uintptr(0)) == 4 {
+		spSize = 32 // handle at offset 28
+	}
+	binary.LittleEndian.PutUint32(sp[0:], uint32(spSize))
 	binary.LittleEndian.PutUint32(sp[4:], 1)  // authenticated (paired)
 	binary.LittleEndian.PutUint32(sp[8:], 1)  // remembered
 	binary.LittleEndian.PutUint32(sp[16:], 1) // connected
@@ -172,7 +178,10 @@ func nativePaired(ctx context.Context) ([]Paired, error) {
 		if errno, ok := e.(syscall.Errno); ok && errno == 259 { // ERROR_NO_MORE_ITEMS
 			return []Paired{}, nil
 		}
-		return nil, fmt.Errorf("%w (%v: is there a Bluetooth adapter on this PC?)", ErrNoBluetooth, e)
+		if errno, ok := e.(syscall.Errno); ok && (errno == 1168 || errno == 6 || errno == 1167) { // not found / no radio
+			return nil, fmt.Errorf("%w: this PC has no Bluetooth adapter turned on", ErrNoBluetooth)
+		}
+		return nil, fmt.Errorf("Windows couldn't list the Bluetooth devices: %v", e)
 	}
 	defer pFindClose.Call(h)
 	var out []Paired
@@ -186,7 +195,7 @@ func nativePaired(ctx context.Context) ([]Paired, error) {
 			}
 			name = append(name, c)
 		}
-		out = append(out, Paired{Name: syscall.UTF16ToString(name), MAC: fmt.Sprintf("%02X:%02X:%02X:%02X:%02X:%02X",
+		out = append(out, Paired{Name: syscall.UTF16ToString(name), Connected: binary.LittleEndian.Uint32(info[20:]) != 0, MAC: fmt.Sprintf("%02X:%02X:%02X:%02X:%02X:%02X",
 			byte(addr>>40), byte(addr>>32), byte(addr>>24), byte(addr>>16), byte(addr>>8), byte(addr))})
 		info = [560]byte{}
 		binary.LittleEndian.PutUint32(info[0:], uint32(len(info)))

@@ -48,6 +48,8 @@ type Remote struct {
 	// HubKey is that hub's public key: log captures are sealed to it.
 	HubKey identity.B64 `json:"hub_key,omitempty"`
 	Home   string       `json:"home,omitempty"` // the home's name, for members
+	// PhoneID is this phone's id in that home (members): it hosts devices under it.
+	PhoneID string `json:"phone_id,omitempty"`
 }
 
 type deskState struct {
@@ -86,9 +88,12 @@ type Manager struct {
 	upSince  time.Time // main hub answering continuously since
 	started  time.Time
 
-	hubKey *identity.SoftKey // this hub's own key (log captures are sealed to it)
-	ringMu sync.Mutex
-	ring   []string // recent log lines, for log captures
+	hubKey   *identity.SoftKey // this hub's own key (log captures are sealed to it)
+	hostMu   sync.Mutex        // one hostStep at a time
+	agent    *bus.Agent        // this phone reaching devices for the active hub
+	agentFor string
+	ringMu   sync.Mutex
+	ring     []string // recent log lines, for log captures
 }
 
 // New starts the local hub with data in dir.
@@ -150,6 +155,9 @@ func New(dir string, eng *labapp.Engine) (*Manager, error) {
 	m.local = m.apiServer("").Handler()
 	go m.watch()
 	go m.failover()
+	if os.Getenv("KORIOT_SHELL") == "phone" {
+		go m.hostLoop()
+	}
 	if m.st.ShareOn {
 		if _, err := m.Share(true); err != nil {
 			m.log("warn", err.Error())
@@ -202,7 +210,12 @@ func (m *Manager) Stop() {
 	if m.bus != nil {
 		m.bus.Stop()
 	}
+	ag := m.agent
+	m.agent = nil
 	m.mu.Unlock()
+	if ag != nil {
+		ag.Stop()
+	}
 	m.Local.Stop()
 }
 
@@ -473,6 +486,9 @@ func (m *Manager) Activate(id string) error {
 	m.standIn = false
 	m.save()
 	m.mu.Unlock()
+	if os.Getenv("KORIOT_SHELL") == "phone" { // start (or stop) reaching devices for that hub now
+		go m.hostStep()
+	}
 	if id == "local" {
 		m.Local.SetRole("leader")
 		m.log("ok", "this PC now controls the home")
@@ -546,7 +562,8 @@ func (m *Manager) apiServer(token string) *api.Server {
 			}
 			return ""
 		},
-		Bus: func() *bus.HubBus { m.mu.Lock(); defer m.mu.Unlock(); return m.bus },
+		Bus:         func() *bus.HubBus { m.mu.Lock(); defer m.mu.Unlock(); return m.bus },
+		EnsureShare: func() error { _, err := m.Share(true); return err },
 		HubKey: func() []byte {
 			if m.hubKey == nil {
 				return nil

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/jose00735/koriot/core/identity"
 	"net/http"
 	"net/url"
@@ -40,7 +41,7 @@ func open(r *http.Request) bool {
 func memberMay(r *http.Request) bool {
 	p := r.URL.Path
 	switch {
-	case r.Method == http.MethodGet && (p == "/hub" || p == "/state" || p == "/events" || p == "/me" || p == "/activity" || p == "/plugins"):
+	case r.Method == http.MethodGet && (p == "/hub" || p == "/state" || p == "/events" || p == "/me" || p == "/activity" || p == "/plugins" || p == "/hosting"):
 		return true
 	case r.Method == http.MethodPost && p == "/command":
 		return true
@@ -157,6 +158,47 @@ func (s *Server) peopleRoutes(m *http.ServeMux) {
 		}
 		writeJSON(w, map[string]any{"running": true, "state": s.Bus().State()})
 	})
+	// what a phone needs to reach devices for the hub: its host key and the relays
+	m.HandleFunc("GET /hosting", func(w http.ResponseWriter, r *http.Request) {
+		if s.Bus == nil || s.Bus() == nil {
+			fail(w, http.StatusConflict, errors.New("the hub's bus is off: turn on Hubs › Let Phones Connect"))
+			return
+		}
+		who := whoOf(r)
+		host := r.URL.Query().Get("host")
+		if !who.Owner() {
+			if who.Phone == nil {
+				fail(w, http.StatusForbidden, errors.New("only a phone can host devices"))
+				return
+			}
+			host = who.Phone.ID
+		}
+		if host == "" {
+			fail(w, http.StatusBadRequest, errors.New("which phone?"))
+			return
+		}
+		writeJSON(w, s.Bus().HostingFor(host))
+	})
+	// what the phones near devices report (owner)
+	m.HandleFunc("GET /nearby", func(w http.ResponseWriter, r *http.Request) {
+		if s.Bus == nil || s.Bus() == nil {
+			writeJSON(w, []bus.Nearby{})
+			return
+		}
+		ns := s.Bus().NearbyReports()
+		if s.People != nil {
+			for i := range ns {
+				for _, p := range s.People.List() {
+					for _, ph := range p.Phones {
+						if ph.ID == ns[i].Host {
+							ns[i].Person = p.Name
+						}
+					}
+				}
+			}
+		}
+		writeJSON(w, ns)
+	})
 	m.HandleFunc("PUT /bus/relays", func(w http.ResponseWriter, r *http.Request) {
 		var rs []bus.Relay
 		if err := json.NewDecoder(r.Body).Decode(&rs); err != nil {
@@ -201,7 +243,7 @@ func (s *Server) peopleRoutes(m *http.ServeMux) {
 			return
 		}
 		info := s.H.Info()
-		out := map[string]any{"hub": info.ID, "hub_name": info.Name, "home": s.H.Config().Home.Name, "token": ph.Token, "person": p.ID, "name": p.Name, "role": p.Role}
+		out := map[string]any{"hub": info.ID, "hub_name": info.Name, "home": s.H.Config().Home.Name, "token": ph.Token, "person": p.ID, "name": p.Name, "role": p.Role, "phone": ph.ID}
 		if s.HubKey != nil {
 			out["hub_key"] = identity.B64(s.HubKey()) // the phone seals its log captures to it
 		}
@@ -216,6 +258,13 @@ func (s *Server) peopleRoutes(m *http.ServeMux) {
 		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 			fail(w, http.StatusBadRequest, err)
 			return
+		}
+		// the invited phone joins over the home network: offer the hub there first
+		if (s.JoinAddr == nil || s.JoinAddr() == "") && s.EnsureShare != nil {
+			if err := s.EnsureShare(); err != nil {
+				fail(w, http.StatusConflict, fmt.Errorf("phones can't reach this hub yet: %w", err))
+				return
+			}
 		}
 		in, err := s.People.NewInvite(b.Person, b.Name, b.Role)
 		if err != nil {

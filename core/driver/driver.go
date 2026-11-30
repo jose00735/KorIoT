@@ -23,6 +23,7 @@ type Target struct {
 	Key      string            // Tuya localKey, eWeLink devicekey
 	Version  string            // protocol version, e.g. "3.3", "3.4", "3.5"
 	Options  map[string]string // driver specific
+	Host     string            // the phone that reaches the device (driver "hosted")
 }
 
 // Conn is an open connection to one device.

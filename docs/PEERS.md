@@ -1,6 +1,6 @@
 # Peers: hubs, family phones, shared devices and passwordless sign-in
 
-Status: **being built**. Done in 0.11.0: `core/identity` (keys, certificates, envelopes, sealing), `core/grants` (grants, quotas, ledger, budgets), `core/lease` (the leadership rule), `core/actlog` (orders, results, hash-chained log, outbox) and the Android app 0.1 (Keystore keys, the core running on the phone; see [android/README.md](../android/README.md)). 0.12.0 adds the PC offering its hub to phones (Hubs › Let Phones Connect) and automatic stand-in: a paired phone works through the PC, takes over after 90 s without it, and hands back once the PC has answered for 2 minutes (`homeapp/share.go`, using `core/lease`). 0.13.0 (Android 0.3.0) adds the **message bus** (`core/bus`: an MQTT 3.1.1 broker on the active hub, per-person topic rights, relays bridged with every payload sealed with the home key), **People** (`core/people` and the People tab: invites by QR code, roles, permissions per device with hours, daily or weekly time limits enforced with the device's own countdown, ending sessions, the activity log), **joining by QR** (`koriot://join`, opened by the camera, the in-app scanner or a pasted link), and relay settings under Hubs. The fingerprint is no longer asked to open the app: on the phone it guards the People screen, invites, role changes and permissions. 0.15.0 (Android 0.5.0) adds the Setup Assistant and the three profiles below. Next: phones using the bus (and relays) directly when away from home, then signed config patches. The Pi stays an option: its setup and firmware remain under Hubs, and which machine holds the main role stays the owner's choice. Builds on [ARCHITECTURE.md](ARCHITECTURE.md): the core, the plugins, `_koriot._tcp` pairing and the MQTT topic scheme.
+Status: **being built**. Done in 0.11.0: `core/identity` (keys, certificates, envelopes, sealing), `core/grants` (grants, quotas, ledger, budgets), `core/lease` (the leadership rule), `core/actlog` (orders, results, hash-chained log, outbox) and the Android app 0.1 (Keystore keys, the core running on the phone; see [android/README.md](../android/README.md)). 0.12.0 adds the PC offering its hub to phones (Hubs › Let Phones Connect) and automatic stand-in: a paired phone works through the PC, takes over after 90 s without it, and hands back once the PC has answered for 2 minutes (`homeapp/share.go`, using `core/lease`). 0.13.0 (Android 0.3.0) adds the **message bus** (`core/bus`: an MQTT 3.1.1 broker on the active hub, per-person topic rights, relays bridged with every payload sealed with the home key), **People** (`core/people` and the People tab: invites by QR code, roles, permissions per device with hours, daily or weekly time limits enforced with the device's own countdown, ending sessions, the activity log), **joining by QR** (`koriot://join`, opened by the camera, the in-app scanner or a pasted link), and relay settings under Hubs. The fingerprint is no longer asked to open the app: on the phone it guards the People screen, invites, role changes and permissions. 0.15.0 (Android 0.5.0) adds the Setup Assistant and the three profiles below. 0.16.0 (Android 0.6.0) adds phones that reach devices for the hub (below) and the relay guide. Next: phones using the bus (and relays) directly when away from home, then signed config patches. The Pi stays an option: its setup and firmware remain under Hubs, and which machine holds the main role stays the owner's choice. Builds on [ARCHITECTURE.md](ARCHITECTURE.md): the core, the plugins, `_koriot._tcp` pairing and the MQTT topic scheme.
 
 ## Profiles and the first start
 
@@ -70,6 +70,16 @@ flowchart LR
 ```
 
 It is peer-to-peer in **trust** and on the **LAN**: no server holds authority or data, every peer checks signatures itself, and peers on the same network talk directly. Across the internet they meet on the relay, because phones on mobile data in Colombia sit behind carrier NAT (CGNAT) and can't accept incoming connections.
+
+## Phones that reach devices for the hub (hosted devices)
+
+A family member's or tenant's phone near devices (in their room, in another house) reports what it sees and carries out the owner's orders for them. Done in 0.16.0 (`core/bus/hosted.go`, `core/bus/agent.go`, `homeapp/host.go`):
+
+- **Nearby reports:** every phone working through a hub publishes, every 5 minutes and on each reconnection, the Tuya devices on its Wi-Fi and its paired Bluetooth devices (with the plugin that drives each). The owner sees them in Scan the Network (“Near Ana's phone”) and in Add Device.
+- **Hosting:** a device's config can name a `host` phone. The hub then reaches it through the driver `hosted`: raw writes go to the phone over the bus, the phone runs the device's own driver (Tuya, the Samsung speaker over Bluetooth, …) and sends the raw state back. For the hub it is just another device: grants, time limits, automations and the activity log work the same.
+- **Topics** under `koriot/<home>/host/<phone>/`: `config` (retained, the devices with their keys), `nearby` (retained), `alive` (every minute), `dev/<id>/write`, `dev/<id>/done`, `dev/<id>/raw`, `dev/<id>/online` (retained). Every payload is sealed with that phone's own **host key** (AES-256-GCM), made by the hub and given to the phone over the home network (`GET /hosting`); on the home bus a family phone may only use its own host topics. Through the relays the same sealed payloads pass as they are, so a relay never sees device keys or orders.
+- **At home** the phone uses the hub's bus directly; **away** (or in another house) it uses the relays, with the relay login it got from the hub. The hub marks a phone's devices offline after 3 minutes without hearing from it.
+- Joining with an invite still needs the hub's Wi-Fi once (the invite turns on Let Phones Connect by itself).
 
 ## 1. Hubs and roles
 
@@ -307,11 +317,11 @@ Not published: history beyond the hourly energy batches (it stays on the hubs), 
 
 | Option | Free allowance | Fits? |
 |---|---|---|
-| **Oracle Cloud Always Free VM** with Mosquitto (recommended primary) | Two always-free AMD VMs with 1/8 OCPU and 1 GB RAM each, plus some Arm capacity. Mosquitto idles at a few MB | Yes, with full control: retained messages kept forever, own accounts and topic ACLs, the private CA from `cloud/broker/make-ca.sh`. Downsides: some users report free-only tenancies disabled or terminated without warning, and Oracle cut the free Arm limits in 2026. Use the Micro VM and keep a backup of its setup. |
-| **HiveMQ Cloud Serverless** (free) | 100 connections, 10 GB/month, no credit card, no uptime SLA | Yes for traffic and connections. On the free cluster, **retained messages expire after 3 days**, so hubs re-publish retained topics daily. |
-| **EMQX Serverless** (free) | 1 million session minutes and 1 GB/month, about 23 clients online 24/7. Over quota, the deployment stops | Yes if only hubs and host phones stay connected; partner phones connect only while the app is open. |
+| **EMQX Serverless** (free, recommended) | 1 million session minutes, 1 GB and 1 million rule actions a month, about 23 clients online 24/7; no credit card. Over quota (with the spend limit at 0) the deployment stops until next month | Yes: the hub and the phones that host devices stay connected; other phones connect only while the app is open. |
+| **Oracle Cloud Always Free VM** with Mosquitto (second relay) | Two always-free AMD VMs with 1/8 OCPU and 1 GB RAM each, plus some Arm capacity. Mosquitto idles at a few MB | Yes, with full control: retained messages kept forever, own accounts and topic ACLs, the private CA from `cloud/broker/make-ca.sh`. Downsides: some users report free-only tenancies disabled or terminated without warning, and Oracle cut the free Arm limits in 2026. Use the Micro VM and keep a backup of its setup. |
+| **HiveMQ Cloud** | No free plan for new brokers any more: HiveMQ stopped creating Serverless brokers, retires existing ones on 31 December 2026, and Starter is a 15-day trial, then about US$0.34 an hour plus messages | No, for a home. The relay guide still covers it for people who already have a broker. |
 
-**Plan:** the Oracle Micro VM is the **primary relay** and HiveMQ Serverless a **second relay**, also free. Hubs publish to both and peers try them in order, so the home keeps working if one provider fails or changes its terms. Both addresses live in the signed config. Free-tier terms change: check them again before setting up.
+**Plan:** **EMQX Serverless** is the relay the app's guide sets up (Hubs › Relays › Set Up a Relay Step by Step): free every month, with the spend limit at 0 it can't charge. An Oracle Micro VM with Mosquitto can be a **second relay**. Hubs publish to every relay and peers try them in order, so the home keeps working if one provider fails or changes its terms. Free-tier terms change: check them again before setting up.
 
 ## 8. Transport
 
@@ -397,7 +407,7 @@ The UI asks the core what the current shell can do (`GET /caps`: lab, biometrics
 1. **Identity and envelopes**, plus grants, with tests.
 2. **The bus**: embedded broker on the active hub, orders and results, the activity log and outbox; **lease and hand-over** between the PC and the phone.
 3. **Android shell**: the shared web UI in a WebView, fingerprint sign-in, join by QR, greeting, direct device control with the existing drivers.
-4. **Relays**: the bridge from the local broker to Oracle Mosquitto and HiveMQ; phones away from home.
+4. **Relays**: the bridge from the local broker to EMQX Serverless (or Oracle Mosquitto); phones away from home.
 5. **Quotas**: ledger, budgets, device countdowns, warnings, "ask for more time".
 6. **Remote config**: signed patches, slices, acks, the re-pair flow.
 7. **Pi as main hub**: the web UI served by `korhub`, "Sign in with your phone", and moving the main role to the Pi.

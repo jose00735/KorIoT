@@ -33,7 +33,7 @@ import (
 )
 
 // Version of the core.
-const Version = "0.15.0"
+const Version = "0.16.0"
 
 // Options configure a hub.
 type Options struct {
@@ -305,7 +305,7 @@ func contains(list []store.DeviceConfig, id string) bool {
 }
 
 func sameConn(a, b store.DeviceConfig) bool {
-	if a.Plugin != b.Plugin || a.Address != b.Address || a.RemoteID != b.RemoteID || a.Key != b.Key || a.Version != b.Version || len(a.Options) != len(b.Options) {
+	if a.Plugin != b.Plugin || a.Address != b.Address || a.RemoteID != b.RemoteID || a.Key != b.Key || a.Version != b.Version || a.Host != b.Host || len(a.Options) != len(b.Options) {
 		return false
 	}
 	for k, v := range a.Options {
@@ -314,6 +314,21 @@ func sameConn(a, b store.DeviceConfig) bool {
 		}
 	}
 	return true
+}
+
+// DriverFor picks the route and driver a plugin is reached by: its local
+// route when it has one, else the first route it lists.
+func DriverFor(m *plugin.Manifest) (route, family string) {
+	routes := m.RouteDrivers()
+	route, family = "local", routes["local"]
+	if family == "" {
+		for _, r := range plugin.Routes {
+			if routes[r] != "" {
+				return r, routes[r]
+			}
+		}
+	}
+	return route, family
 }
 
 func (h *Hub) open(dc store.DeviceConfig) {
@@ -329,15 +344,10 @@ func (h *Hub) open(dc store.DeviceConfig) {
 	}
 	rt.dev.Kind, rt.dev.Driver, rt.dev.Capabilities = m.Kind, m.Driver, m.CapabilityTypes()
 	rt.dev.Demo = m.Driver == "sim"
-	routes := m.RouteDrivers()
-	route, family := "local", routes["local"]
-	if family == "" {
-		for _, r := range plugin.Routes {
-			if routes[r] != "" {
-				route, family = r, routes[r]
-				break
-			}
-		}
+	route, family := DriverFor(m)
+	if dc.Host != "" { // a phone near the device reaches it; orders go over the bus
+		route, family = "host", "hosted"
+		rt.dev.Meta["host"] = dc.Host
 	}
 	rt.route = route
 	rt.dev.Meta["route"] = route
@@ -351,7 +361,7 @@ func (h *Hub) open(dc store.DeviceConfig) {
 	}
 	id := dc.ID
 	conn, err := drv.Open(h.ctx, driver.Target{DeviceID: id, Address: dc.Address, RemoteID: dc.RemoteID, Key: dc.Key,
-		Version: dc.Version, Options: dc.Options}, m, driver.Callbacks{
+		Version: dc.Version, Options: dc.Options, Host: dc.Host}, m, driver.Callbacks{
 		Update: func(raw plugin.Raw) { h.onRaw(id, rt, raw) },
 		Online: func(on bool, err error) { h.onOnline(id, rt, on, err) },
 		Log:    func(f string, a ...any) { h.opts.Logf("%s: %s", dc.Name, fmt.Sprintf(f, a...)) },

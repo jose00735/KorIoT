@@ -73,6 +73,9 @@ class MainActivity : AppCompatActivity() {
             WindowInsetsCompat.CONSUMED
         }
         setContentView(root)
+        // smooth: the WebView on its own GPU layer, and the screen's fastest refresh rate (90/120 Hz)
+        web.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+        fastestRefresh()
         ViewCompat.requestApplyInsets(root)
         rootView = root
         // notifications, and "Nearby devices" for Bluetooth speakers
@@ -84,6 +87,20 @@ class MainActivity : AppCompatActivity() {
         KorService.start(this)
         joinLink = intent?.dataString?.takeIf { it.startsWith("koriot://join") }
         opened() // the fingerprint guards People, roles and permissions, not the app itself
+    }
+
+    /** Asks for the display mode with the highest refresh rate at the current resolution. */
+    private fun fastestRefresh() {
+        try {
+            @Suppress("DEPRECATION")
+            val d = (if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay) ?: return
+            val cur = d.mode
+            val best = d.supportedModes.filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+                .maxByOrNull { it.refreshRate } ?: return
+            if (best.modeId != window.attributes.preferredDisplayModeId) {
+                window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+            }
+        } catch (_: Exception) {}
     }
 
     override fun onResume() {

@@ -42,6 +42,8 @@ type Settings struct {
 	Port   int              `json:"port"`
 	Site   identity.SiteKey `json:"site_key"`
 	Relays []Relay          `json:"relays,omitempty"`
+	// HostKeys seal what goes to and from each phone that hosts devices.
+	HostKeys map[string]identity.SiteKey `json:"host_keys,omitempty"`
 }
 
 // HubBus is the bus of one hub.
@@ -52,14 +54,16 @@ type HubBus struct {
 	Token  string // the owner's hub token
 	Dir    string
 
-	mu      sync.Mutex
-	set     Settings
-	broker  *Broker
-	relays  []*Client
-	stop    chan struct{}
-	home    string
-	relayOK map[string]bool
-	bridged bool
+	mu       sync.Mutex
+	set      Settings
+	broker   *Broker
+	relays   []*Client
+	stop     chan struct{}
+	home     string
+	relayOK  map[string]bool
+	bridged  bool
+	nearby   map[string]Nearby
+	hostSeen map[string]time.Time
 }
 
 // LoadSettings reads (or creates) bus.json.
@@ -103,6 +107,7 @@ func (b *HubBus) Start() error {
 		b.publishDevice(d)
 	}
 	go b.watch()
+	b.startHosting()
 	b.startRelays()
 	return nil
 }
@@ -113,6 +118,7 @@ func (b *HubBus) Stop() {
 		return
 	}
 	close(b.stop)
+	b.stopHosting()
 	b.broker.Close()
 	b.mu.Lock()
 	for _, c := range b.relays {
@@ -206,14 +212,21 @@ func (b *HubBus) login(user, pass string) (string, bool, func(string) bool, func
 		}
 		return parts[0], parts[1]
 	}
+	// a phone hosting devices reads and writes its own host topics
+	ownHost := func(t string) bool {
+		return who.Phone != nil && who.Phone.ID != "" && strings.HasPrefix(t, b.hostPrefix(who.Phone.ID))
+	}
 	read := func(t string) bool {
-		if t == b.prefix()+"hub/status" {
+		if t == b.prefix()+"hub/status" || ownHost(t) {
 			return true
 		}
 		d, kind := devOf(t)
 		return d != "" && (kind == "state" || kind == "res") && b.Guard.Visible(who, d)
 	}
 	write := func(t string) bool {
+		if ownHost(t) {
+			return true
+		}
 		d, kind := devOf(t)
 		return d != "" && kind == "cmd" && b.Guard.Visible(who, d)
 	}
@@ -327,9 +340,25 @@ func (b *HubBus) startRelays() {
 				return tls.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}, "tcp", a, &tls.Config{ServerName: host})
 			}
 		}
-		c.OnState = func(on bool, _ error) { b.mu.Lock(); b.relayOK[r.Addr] = on; b.mu.Unlock() }
+		c.OnState = func(on bool, _ error) {
+			b.mu.Lock()
+			was := b.relayOK[r.Addr]
+			b.relayOK[r.Addr] = on
+			b.mu.Unlock()
+			if on && !was { // a (re)connected relay gets what phones away from home need
+				go b.announceAll()
+			}
+		}
 		// relay → home: open, drop our own echoes, deliver locally
 		c.Subscribe(b.prefix()+"#", func(m Message) {
+			if b.hostTopic(m.Topic) { // a phone's own messages: sealed with its host key, delivered as they are
+				var hm HostMsg
+				if json.Unmarshal(m.Payload, &hm) != nil || hm.Origin == "hub" {
+					return
+				}
+				b.broker.Publish(Message{Topic: m.Topic, Payload: m.Payload, Retain: m.Retain, From: "relay"})
+				return
+			}
 			var sm sealedMsg
 			if json.Unmarshal(m.Payload, &sm) != nil || sm.Origin == b.home {
 				return
@@ -355,6 +384,15 @@ func (b *HubBus) startRelays() {
 		// home → relays: everything the hub publishes, sealed (not what came from a relay)
 		b.broker.Subscribe(b.prefix()+"#", func(m Message) {
 			if m.From == "relay" || strings.HasSuffix(m.Topic, "/cmd") {
+				return
+			}
+			if b.hostTopic(m.Topic) { // already sealed for that phone
+				b.mu.Lock()
+				cs := append([]*Client{}, b.relays...)
+				b.mu.Unlock()
+				for _, c := range cs {
+					c.Publish(Message{Topic: m.Topic, Payload: m.Payload, Retain: m.Retain})
+				}
 				return
 			}
 			body, err := b.set.Site.Seal(m.Payload)

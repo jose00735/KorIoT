@@ -18,6 +18,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
+        android:hardwareAccelerated="true"
         android:label="KorIoT"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"

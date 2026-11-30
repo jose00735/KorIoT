@@ -52,6 +52,10 @@ type DeviceConfig struct {
 	Version  string            `json:"version,omitempty"`
 	Options  map[string]string `json:"options,omitempty"`
 	Disabled bool              `json:"disabled,omitempty"`
+	// Host is the phone that reaches this device for the hub (a family
+	// member's phone near it): the hub sends orders through the bus and the
+	// phone talks to the device. Empty: the hub reaches it itself.
+	Host string `json:"host,omitempty"`
 }
 
 // Rule is an automation.
